@@ -160,6 +160,8 @@ model Employee {
   /// Why: "Left (master)", "Replaced by <code>", or "Archived by admin".
   archiveReason      String?
   reelViews          ReelView[]
+  staffReels         StaffReel[]
+  staffReelLikes     StaffReelLike[]
   companyId          String
   company            Company               @relation(fields: [companyId], references: [id])
   user               User?
@@ -835,6 +837,82 @@ model ReelView {
 
   @@unique([reelId, employeeId])
   @@index([employeeId])
+}
+
+enum StaffReelStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+/// A reel a member of staff uploaded (up to 30 seconds, about RDC). An administrator approves it before it
+/// goes live and gives it a rating out of 10 that the uploader never sees; the feed shows the highest
+/// rating first, newer first among equals. Removing one deletes the file (storedKey goes null) but keeps
+/// the row, so the month's count of five, the likes and the report stay true.
+model StaffReel {
+  id               String          @id @default(cuid())
+  employeeId       String
+  title            String
+  caption          String?
+  storedKey        String?
+  sizeBytes        Int
+  durationSeconds  Float
+  /// The India calendar month it was sent in, "2026-12": the month it counts against.
+  uploadMonth      String
+  status           StaffReelStatus @default(PENDING)
+  /// 1-10, set by an administrator. Never shown to the uploader.
+  rating           Int?
+  rejectionReason  String?
+  reviewedByUserId String?
+  reviewedAt       DateTime?
+  approvedAt       DateTime?
+  removedAt        DateTime?
+  removedByUserId  String?
+  likeCount        Int             @default(0)
+  employee         Employee        @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  likes            StaffReelLike[]
+  grants           StaffReelGrant[]
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  @@index([status, rating, approvedAt])
+  @@index([employeeId, uploadMonth])
+}
+
+/// One like, one person, one reel. There is no dislike and no comment.
+model StaffReelLike {
+  id         String    @id @default(cuid())
+  reelId     String
+  employeeId String
+  createdAt  DateTime  @default(now())
+  reel       StaffReel @relation(fields: [reelId], references: [id], onDelete: Cascade)
+  employee   Employee  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([reelId, employeeId])
+  @@index([employeeId])
+}
+
+/// Prerna Stars owed to the uploader: 2 when the reel is approved, then 1 for each 100 likes. One row per
+/// reason (kind + milestone), so a grant exists once; it is delivered to the Rewards app, which e-mails
+/// the person, and retried until it is accepted. A Star already granted is never taken back.
+model StaffReelGrant {
+  id            String    @id @default(cuid())
+  reelId        String
+  /// APPROVAL, or LIKES (milestone 1 = the first 100 likes, 2 = the 200th, ...).
+  kind          String
+  milestone     Int       @default(0)
+  stars         Int
+  /// PENDING until Rewards accepts it, then SENT; FAILED after too many tries.
+  status        String    @default("PENDING")
+  attempts      Int       @default(0)
+  lastError     String?
+  nextAttemptAt DateTime  @default(now())
+  sentAt        DateTime?
+  reel          StaffReel @relation(fields: [reelId], references: [id], onDelete: Cascade)
+  createdAt     DateTime  @default(now())
+
+  @@unique([reelId, kind, milestone])
+  @@index([status, nextAttemptAt])
 }
 
 /// One learner's run through a SCORM package. A new row is a new attempt;

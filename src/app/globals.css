@@ -587,3 +587,23 @@ option.option-live { color:#166534; background:#ecfdf3; font-weight:700; }
 .view-as-banner .button { flex:none; }
 .view-only .app-main form:not([method="get"]) { opacity:.55; pointer-events:none; }
 @media (max-width:760px) { .view-as-banner { display:grid; } }
+
+/* Staff reels: the endless feed with its one like button, the rules, and the administrator's review cards. */
+.staff-reel-caption { display:flex; justify-content:space-between; align-items:flex-end; gap:.75rem; max-width:420px; }
+.staff-reel-text { min-width:0; }
+.like-button { flex:none; display:grid; justify-items:center; gap:.1rem; min-width:3.2rem; background:rgba(255,255,255,.12); color:#fff; border:1px solid rgba(255,255,255,.35); border-radius:14px; padding:.45rem .6rem; font-size:1.4rem; line-height:1; }
+.like-button:disabled { opacity:.7; cursor:default; }
+.like-button.liked { background:#e0245e; border-color:#e0245e; }
+.like-count { font-size:.8rem; font-weight:700; }
+.reel-more { opacity:.7; }
+.reel-rules { margin:.4rem 0 0; padding-left:1.2rem; display:grid; gap:.4rem; }
+.reel-review-list { display:grid; gap:1rem; }
+.reel-review { display:grid; grid-template-columns:minmax(0,220px) minmax(0,1fr); gap:1rem; padding:1rem 0; border-top:1px solid var(--line); }
+.reel-review-video { width:100%; max-height:360px; background:#000; border-radius:10px; }
+.reel-review-body { display:grid; gap:.5rem; align-content:start; }
+.reel-review-body h3 { margin:0; }
+.reel-review-form { display:flex; flex-wrap:wrap; gap:.6rem; align-items:end; }
+.reel-review-form label { flex:1 1 12rem; }
+.inline-form { display:flex; gap:.4rem; align-items:center; }
+.inline-form select { width:4.6rem; min-width:4.6rem; }
+@media (max-width:760px) { .reel-review { grid-template-columns:1fr; } }

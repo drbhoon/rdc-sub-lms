@@ -10,6 +10,16 @@ export async function GET(request: NextRequest, context: { params: Promise<{ key
   if (!user) return new Response("Unauthorized", { status: 401 });
   const { key: parts } = await context.params;
   const key = parts.join("/");
+  // A staff reel belongs to no course. Everyone signed in may watch an approved one; a waiting or turned-down one
+  // is for its owner and the administrators only.
+  if (key.startsWith("staff-reels/")) {
+    const staffReel = await db.staffReel.findFirst({ where: { storedKey: key }, select: { status: true, removedAt: true, employeeId: true } });
+    if (!staffReel || staffReel.removedAt) return new Response("Not found", { status: 404 });
+    const isAdmin = user.roles.some((r) => r.role === UserRole.SUPER_ADMIN || r.role === UserRole.ADMIN);
+    const owner = Boolean(user.employeeId) && user.employeeId === staffReel.employeeId;
+    if (staffReel.status !== "APPROVED" && !isAdmin && !owner) return new Response("Forbidden", { status: 403 });
+    return streamFile(request, key, "video/mp4");
+  }
   // A reel is not course content: it has its own record, and is shown to learners the moment the course is published.
   const reel = key.startsWith("reels/") ? await db.courseReel.findFirst({ where: { storedKey: key }, include: { course: true } }) : null;
   const generatedContentId = /^generated\/([^/]+)\//.exec(key)?.[1];
@@ -23,6 +33,11 @@ export async function GET(request: NextRequest, context: { params: Promise<{ key
   const enrolled = user.employeeId ? Boolean(await db.enrollment.findUnique({ where: { employeeId_courseId: { employeeId: user.employeeId, courseId: content.courseId } } })) : false;
   if (!elevated && (!enrolled || !content.isPublished || content.course.status !== "PUBLISHED")) return new Response("Forbidden", { status: 403 });
   const type = key.endsWith(".png") ? "image/png" : content.mimeType;
+  return streamFile(request, key, type);
+}
+
+/** Stream a stored file with byte ranges. */
+async function streamFile(request: NextRequest, key: string, type: string) {
   const headers = { "Content-Type": type, "Cache-Control": "private, max-age=300", "X-Content-Type-Options": "nosniff", "Accept-Ranges": "bytes" };
   const size = await storage.size(key);
   if (size === null) return new Response("Not found", { status: 404 });

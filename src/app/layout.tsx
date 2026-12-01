@@ -30,13 +30,17 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
       { href: "/admin/reports", label: "Reports" },
       hasRole(user, "SUPER_ADMIN") ? { href: "/admin/employees", label: "Employees" } : { href: "/admin/assign", label: "Assign courses" },
       { href: "/admin/courses", label: "Courses" },
+      { href: "/admin/reels", label: "Reel review" },
+      { href: "/admin/reel-report", label: "Reel report" },
     );
   }
   if (user && hasRole(user, "TEACHER")) navItems.push({ href: "/teacher/courses", label: "Teacher" });
   if (user && hasRole(user, "LEARNER")) {
     navItems.push({ href: "/learn/courses", label: "My courses" });
-    navItems.push({ href: "/learn/reels", label: "Reels" });
   }
+  // Reels are for everyone who signs in: watch, and (with an employee record) send one.
+  if (user) navItems.push({ href: "/learn/reels", label: "Reels" });
+  if (user?.employee) navItems.push({ href: "/learn/send-reel", label: "Send a reel" });
   // An administrator looking at a learner's account has no Sign out (nothing can be posted in that mode); they stop viewing instead.
   const stopUrl = withBase("/api/view-as/stop");
   const signOut = user?.viewingAs

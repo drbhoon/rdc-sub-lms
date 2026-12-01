@@ -15,6 +15,7 @@ import { env } from "../src/lib/env";
 import { masterConfigured } from "../src/lib/master";
 import { syncEmployeesFromMaster } from "../src/lib/master-sync";
 import { runCourseReminders } from "../src/lib/reminder-run";
+import { deliverPendingReelStars } from "../src/lib/reel-star-sender";
 import { unpackScormZip } from "../src/lib/scorm-package";
 import { storage } from "../src/lib/storage";
 
@@ -302,9 +303,26 @@ function startDailyJobs() {
   return () => { clearTimeout(first); clearInterval(timer); };
 }
 
+/**
+ * Prerna Stars earned from staff reels are sent to the Rewards app as soon as they are earned; this sends any that
+ * did not get through (Rewards restarting, or not yet knowing a new joiner) every few minutes until they do.
+ */
+function startReelStarDelivery() {
+  const run = async () => {
+    try {
+      const result = await deliverPendingReelStars();
+      if (result.sent || result.failed) console.log(`[reel-stars] ${result.sent} sent, ${result.waiting} waiting, ${result.failed} gave up`);
+    } catch (error) { console.error("[reel-stars] could not send:", error instanceof Error ? error.message : error); }
+  };
+  const first = setTimeout(() => void run(), 30_000);
+  const timer = setInterval(() => void run(), 5 * 60_000);
+  return () => { clearTimeout(first); clearInterval(timer); };
+}
+
 async function main() {
   console.log("RDC LMS worker started");
   const stopDailyJobs = startDailyJobs();
+  const stopReelStars = startReelStarDelivery();
   try { await recoverInterruptedJobs(); } catch (error) { console.error("[worker] could not check for interrupted jobs:", error); }
   while (!stopping) {
     // One bad moment (the database restarting, a dropped connection) must not end the loop: the
@@ -327,6 +345,7 @@ async function main() {
     }
   }
   stopDailyJobs();
+  stopReelStars();
   console.log("RDC LMS worker stopped");
 }
 
