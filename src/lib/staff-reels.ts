@@ -13,7 +13,7 @@ export const STAFF_REEL_LIKES_PER_STAR = 100;
 export const STAFF_REEL_MAX_RATING = 10;
 export const STAFF_REEL_PAGE = 8;
 
-/** Shown on the Send a reel page. Nothing here mentions the rating: the uploader never sees it. */
+/** Shown on the Upload reels page. Nothing here mentions the rating: the uploader never sees it. */
 export const STAFF_REEL_RULES: string[] = [
   `Keep it to ${STAFF_REEL_MAX_SECONDS} seconds or less.`,
   "It must be relevant to RDC: our work, plants, safety, quality, customers, learning or people. No personal, political, religious or commercial content.",

@@ -1,6 +1,7 @@
 import { Film } from "lucide-react";
 import { UserRole } from "@prisma/client";
 import { AdminHero } from "@/components/admin-ui";
+import { ReportTabs } from "@/components/report-tabs";
 import { withBase } from "@/lib/base-path";
 import { formatIst } from "@/lib/ist";
 import { getReportPeriod } from "@/lib/report-period";
@@ -18,8 +19,9 @@ export default async function ReelsReportPage({ searchParams }: { searchParams: 
 
   return <main className="container">
     <AdminHero icon={Film} title="Reels report" subtitle={`Staff reels sent: ${period.label}.`}>
-      <a className="button" href={withBase(`/api/reports/staff-reels?${query}`)}>Download Excel</a>
+      <a className="button hero-button" href={withBase(`/api/reports/staff-reels?${query}`)}>Download Excel</a>
     </AdminHero>
+    <ReportTabs active="/admin/reports/reels" />
     <form className="period-filter card" method="get">
       <label>Period
         <select name="period" defaultValue={period.key}>
@@ -42,22 +44,22 @@ export default async function ReelsReportPage({ searchParams }: { searchParams: 
 
     <section className="card">
       <h2>By employee</h2>
-      {people.length ? <div className="table-wrap"><table>
+      {people.length ? <div className="table-wrap"><table className="table-compact stack-table">
         <thead><tr><th>Employee</th><th>Company</th><th>Sent</th><th>Approved</th><th>Not approved</th><th>Removed</th><th>Likes</th><th>Stars</th></tr></thead>
         <tbody>{people.slice(0, 100).map((person) => <tr key={person.employeeCode}>
-          <td>{person.employeeName}<br /><span className="muted">{person.employeeCode}</span></td><td>{person.company}</td>
-          <td>{person.sent}</td><td>{person.approved}</td><td>{person.notApproved}</td><td>{person.removed}</td><td>{person.likes}</td><td>{person.stars}</td>
+          <td data-label="Employee">{person.employeeName}<span className="sub">{person.employeeCode}</span></td><td data-label="Company">{person.company}</td>
+          <td data-label="Sent">{person.sent}</td><td data-label="Approved">{person.approved}</td><td data-label="Not approved">{person.notApproved}</td><td data-label="Removed">{person.removed}</td><td data-label="Likes">{person.likes}</td><td data-label="Stars">{person.stars}</td>
         </tr>)}</tbody>
       </table></div> : <p className="muted">No reels were sent in this period.</p>}
     </section>
 
     <section className="card">
       <h2>Reels</h2>
-      {rows.length ? <div className="table-wrap"><table>
+      {rows.length ? <div className="table-wrap"><table className="table-compact stack-table">
         <thead><tr><th>Sent</th><th>Employee</th><th>Reel</th><th>Status</th><th>Rating</th><th>Likes</th><th>Stars</th></tr></thead>
         <tbody>{rows.slice(0, 200).map((row, index) => <tr key={index}>
-          <td>{formatIst(row.sentAt)}</td><td>{row.employeeName}<br /><span className="muted">{row.company}</span></td><td>{row.title}</td>
-          <td>{row.status}</td><td>{row.rating ?? ""}</td><td>{row.likes}</td><td>{row.starsSent + row.starsWaiting}</td>
+          <td data-label="Sent">{formatIst(row.sentAt)}</td><td data-label="Employee">{row.employeeName}<span className="sub">{row.company}</span></td><td data-label="Reel">{row.title}</td>
+          <td data-label="Status">{row.status}</td><td data-label="Rating">{row.rating ?? ""}</td><td data-label="Likes">{row.likes}</td><td data-label="Stars">{row.starsSent + row.starsWaiting}</td>
         </tr>)}</tbody>
       </table></div> : <p className="muted">No reels were sent in this period.</p>}
       {rows.length > 200 && <p className="muted">Showing the latest 200. The Excel file has all {rows.length}.</p>}

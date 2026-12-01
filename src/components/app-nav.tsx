@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  BarChart3, BookOpen, ChevronsLeft, ClipboardList, ChevronsRight, Clapperboard, FileSpreadsheet, Film, GraduationCap, LayoutDashboard, MoreHorizontal, Presentation, Upload, Users, X, type LucideIcon,
+  BarChart3, BookOpen, ChevronsLeft, ClipboardList, ChevronsRight, Clapperboard, Film, GraduationCap, LayoutDashboard, MoreHorizontal, Presentation, Upload, Users, X, type LucideIcon,
 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
@@ -9,7 +9,8 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { withBase } from "@/lib/base-path";
 
-export type NavItem = { href: string; label: string };
+/** `groupStart` draws a thin rule above the item, so a run of related items reads as one group. */
+export type NavItem = { href: string; label: string; groupStart?: boolean };
 
 const ICONS: Record<string, LucideIcon> = {
   "/admin": LayoutDashboard,
@@ -21,7 +22,6 @@ const ICONS: Record<string, LucideIcon> = {
   "/learn/courses": GraduationCap,
   "/learn/reels": Film,
   "/admin/reels": Clapperboard,
-  "/admin/reel-report": FileSpreadsheet,
   "/learn/send-reel": Upload,
 };
 
@@ -99,7 +99,7 @@ export function AppNav({ items, name, email, signOut }: { items: NavItem[]; name
         {items.map((item) => {
           const Icon = iconFor(item.href);
           const active = isActive(item.href);
-          return <Link key={item.href} href={item.href} className={active ? "active" : undefined} aria-current={active ? "page" : undefined}>
+          return <Link key={item.href} href={item.href} className={[active ? "active" : "", item.groupStart ? "group-start" : ""].filter(Boolean).join(" ") || undefined} aria-current={active ? "page" : undefined}>
             <Icon size={20} aria-hidden="true" /><span className="nav-label">{item.label}</span>
           </Link>;
         })}

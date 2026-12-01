@@ -29,8 +29,8 @@ export default async function AdminReelsPage() {
   ]);
 
   return <main className="container">
-    <AdminHero icon={Film} title="Reels" subtitle="Approve staff reels, rate them out of 10 (the sender never sees the rating) and look after what is live.">
-      <Link className="button" href="/admin/reel-report">Reel report</Link>
+    <AdminHero icon={Film} title="Reel review" subtitle="Approve staff reels, rate them out of 10 (the sender never sees the rating) and look after what is live.">
+      <Link className="button hero-button" href="/admin/reports/reels">Reel report</Link>
     </AdminHero>
 
     <section className="card">
@@ -69,13 +69,13 @@ export default async function AdminReelsPage() {
 
     <section className="card">
       <h2>Live ({live.length})</h2>
-      {live.length ? <div className="table-wrap"><table>
+      {live.length ? <div className="table-wrap"><table className="table-compact stack-table">
         <thead><tr><th>Reel</th><th>Sent by</th><th>Likes</th><th>Rating</th><th>Live since</th><th></th></tr></thead>
         <tbody>{live.map((reel) => <tr key={reel.id}>
-          <td><a href={withBase(`/api/files/${reel.storedKey}`)} target="_blank" rel="noreferrer"><strong>{reel.title}</strong></a></td>
-          <td>{reel.employee.name}<br /><span className="muted">{reel.employee.company.name}</span></td>
-          <td>{reel.likeCount}</td>
-          <td>
+          <td data-label="Reel"><a href={withBase(`/api/files/${reel.storedKey}`)} target="_blank" rel="noreferrer"><strong>{reel.title}</strong></a></td>
+          <td data-label="Sent by">{reel.employee.name}<span className="sub">{reel.employee.company.name}</span></td>
+          <td data-label="Likes">{reel.likeCount}</td>
+          <td data-label="Rating">
             <form action={rateStaffReel} className="inline-form">
               <input type="hidden" name="reelId" value={reel.id} />
               <select name="rating" defaultValue={String(reel.rating ?? "")} aria-label={`Rating for ${reel.title}`}>
@@ -84,8 +84,8 @@ export default async function AdminReelsPage() {
               <button className="secondary">Save</button>
             </form>
           </td>
-          <td>{reel.approvedAt ? formatIst(reel.approvedAt) : ""}</td>
-          <td><ConfirmFormButton action={removeStaffReel} fields={{ reelId: reel.id }} label="Remove" className="danger"
+          <td data-label="Live since">{reel.approvedAt ? formatIst(reel.approvedAt) : ""}</td>
+          <td><ConfirmFormButton action={removeStaffReel} fields={{ reelId: reel.id }} label="Remove" className="danger small"
             question="Remove this reel? Nobody will be able to watch it. Stars already earned stay with the sender." /></td>
         </tr>)}</tbody>
       </table></div> : <p className="muted">No reel is live yet.</p>}
@@ -93,12 +93,12 @@ export default async function AdminReelsPage() {
 
     {past.length > 0 && <section className="card">
       <h2>Not approved or removed</h2>
-      <div className="table-wrap"><table>
+      <div className="table-wrap"><table className="table-compact stack-table">
         <thead><tr><th>Reel</th><th>Sent by</th><th>What happened</th></tr></thead>
         <tbody>{past.map((reel) => <tr key={reel.id}>
-          <td>{reel.title}</td>
-          <td>{reel.employee.name}</td>
-          <td>{reel.removedAt ? `Removed ${formatIst(reel.removedAt)}` : `Not approved${reel.rejectionReason ? `: ${reel.rejectionReason}` : ""}`}</td>
+          <td data-label="Reel">{reel.title}</td>
+          <td data-label="Sent by">{reel.employee.name}</td>
+          <td data-label="What happened">{reel.removedAt ? `Removed ${formatIst(reel.removedAt)}` : `Not approved${reel.rejectionReason ? `: ${reel.rejectionReason}` : ""}`}</td>
         </tr>)}</tbody>
       </table></div>
     </section>}

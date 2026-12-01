@@ -68,7 +68,7 @@ export function StaffReelFeed({ first, hasMore: firstHasMore, canLike }: { first
     }
   }
 
-  if (!items.length) return <p>No reels have gone live yet. Be the first: choose Send a reel in the menu.</p>;
+  if (!items.length) return <p>No reels have gone live yet. Be the first: choose Upload reels in the menu.</p>;
 
   return <div className="reels-card">
     <div className="button-row">

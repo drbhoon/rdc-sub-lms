@@ -1,8 +1,8 @@
 import { LiveVersionSelect } from "@/components/live-version-select";
+import { ReportTabs } from "@/components/report-tabs";
 import { CircleCheck, ClipboardCheck, Pencil, Percent, Users } from "lucide-react";
 import { AdminHero, StatTile, toneAt } from "@/components/admin-ui";
 import { UserRole } from "@prisma/client";
-import Link from "next/link";
 import { withBase } from "@/lib/base-path";
 import { db } from "@/lib/db";
 import { requireRole } from "@/lib/session";
@@ -63,7 +63,7 @@ export default async function AssessmentReportsPage({ searchParams }: { searchPa
 
   return <main className="container">
     <AdminHero icon={ClipboardCheck} title="Assessment reports" subtitle="Scores, pass rates and question-by-question performance for every quiz." />
-    <nav className="report-tabs" aria-label="Report sections"><Link href="/admin/reports">General</Link><Link className="active" href="/admin/reports/assessment">Assessment</Link><Link href="/admin/reports/feedback">Feedback</Link><Link href="/admin/reports/custom">Custom</Link><Link href="/admin/reports/infographic">Infographic</Link></nav>
+    <ReportTabs active="/admin/reports/assessment" />
     <form className="period-filter card" method="get">
       <label>Course<select name="courseId" defaultValue={selectedCourseId}>{courses.map((course) => <option key={course.id} value={course.id}>{course.title}</option>)}</select></label>
       <label>Assessment version<LiveVersionSelect name="assessmentId" defaultValue={selectedAssessmentId} options={(selectedCourse?.assessments ?? []).map((item) => ({ value: item.id, label: `v${item.version} - ${item.title} (${item.courseContent?.lessons[0]?.title ?? "Whole course"})`, live: item.status === "ACTIVE" }))} /></label>

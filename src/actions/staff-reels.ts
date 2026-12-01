@@ -15,7 +15,7 @@ function refresh() {
   revalidatePath("/learn/reels");
   revalidatePath("/learn/send-reel");
   revalidatePath("/admin/reels");
-  revalidatePath("/admin/reel-report");
+  revalidatePath("/admin/reports/reels");
 }
 
 /** Send any Stars now owed to Rewards, after the response, so the person pressing a button never waits for it. */

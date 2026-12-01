@@ -1,11 +1,11 @@
 import { AdminHero } from "@/components/admin-ui";
+import { ReportTabs } from "@/components/report-tabs";
 import { UserRole } from "@prisma/client";
 import {
   Activity, Award, Sparkles, Bot, CheckCheck, CircleCheck, CircleX, Factory, FileText, Gauge, Hourglass, Layers, Library,
   MessageSquare, MousePointerClick, PauseCircle, Pencil, Percent, PlayCircle, Presentation, School, Star, TrendingUp, Users, Video,
   type LucideIcon,
 } from "lucide-react";
-import Link from "next/link";
 import { PrintButton } from "@/components/print-button";
 import { db } from "@/lib/db";
 import { formatIstDate } from "@/lib/ist";
@@ -49,13 +49,7 @@ export default async function InfographicPage({ searchParams }: { searchParams: 
 
   return <main className="container">
     <AdminHero icon={Sparkles} title="Reports" subtitle="The whole programme at a glance: people, completion, assessments and feedback." />
-    <nav className="report-tabs" aria-label="Report sections">
-      <Link href="/admin/reports">General</Link>
-      <Link href="/admin/reports/assessment">Assessment</Link>
-      <Link href="/admin/reports/feedback">Feedback</Link>
-      <Link href="/admin/reports/custom">Custom</Link>
-      <Link className="active" href="/admin/reports/infographic">Infographic</Link>
-    </nav>
+    <ReportTabs active="/admin/reports/infographic" />
     <form className="period-filter card info-filter" method="get">
       <label>Company
         <select name="companyId" defaultValue={companyId}>

@@ -10,7 +10,7 @@ import { STAFF_REEL_MAX_PER_MONTH, STAFF_REEL_RULES, staffReelMonth } from "@/li
 
 const STATUS_LABEL = { PENDING: "Waiting for approval", APPROVED: "Live", REJECTED: "Not approved" } as const;
 
-/** Send a reel: the rules, the form, and how each of your own reels is doing. Open to everyone with an employee record. */
+/** Upload reels: the rules, the form, and how each of your own reels is doing. Open to everyone with an employee record. */
 export default async function SendReelPage() {
   const user = await requireUser();
   const employeeId = user.viewingAs ? null : user.employeeId;
@@ -34,7 +34,7 @@ export default async function SendReelPage() {
   return <main className="container reels-page">
     <header className="home-head">
       <p className="muted">Share what we do at RDC</p>
-      <h1>Send a reel</h1>
+      <h1>Upload reels</h1>
     </header>
     <section className="card">
       <h2>Link to Reels</h2>
@@ -55,17 +55,17 @@ export default async function SendReelPage() {
       <h2>Your reels</h2>
       {mine.length ? <>
         <p className="muted">Prerna Stars earned from your reels so far: <strong>{stars}</strong>.</p>
-        <div className="table-wrap"><table>
+        <div className="table-wrap"><table className="table-compact stack-table">
           <thead><tr><th>Reel</th><th>Sent</th><th>Status</th><th>Likes</th><th></th></tr></thead>
           <tbody>{mine.map((reel) => <tr key={reel.id}>
-            <td><strong>{reel.title}</strong></td>
-            <td>{formatIst(reel.createdAt)}</td>
-            <td>
+            <td data-label="Reel"><strong>{reel.title}</strong></td>
+            <td data-label="Sent">{formatIst(reel.createdAt)}</td>
+            <td data-label="Status">
               {reel.removedAt ? "Removed" : STATUS_LABEL[reel.status]}
-              {!reel.removedAt && reel.status === "REJECTED" && reel.rejectionReason && <><br /><span className="muted">{reel.rejectionReason}</span></>}
+              {!reel.removedAt && reel.status === "REJECTED" && reel.rejectionReason && <><span className="sub">{reel.rejectionReason}</span></>}
             </td>
-            <td>{reel.likeCount}</td>
-            <td>{!reel.removedAt && <ConfirmFormButton action={removeStaffReel} fields={{ reelId: reel.id }} label="Remove"
+            <td data-label="Likes">{reel.likeCount}</td>
+            <td>{!reel.removedAt && <ConfirmFormButton action={removeStaffReel} fields={{ reelId: reel.id }} label="Remove" className="secondary small"
               question="Remove this reel? It will no longer be watched by anyone, and it still counts towards this month's reels. Stars you have already earned stay with you." />}</td>
           </tr>)}</tbody>
         </table></div>

@@ -1,4 +1,5 @@
 import { SlidersHorizontal } from "lucide-react";
+import { ReportTabs } from "@/components/report-tabs";
 import { AdminHero } from "@/components/admin-ui";
 import { UserRole } from "@prisma/client";
 import Link from "next/link";
@@ -25,13 +26,7 @@ export default async function CustomReportPage({ searchParams }: { searchParams:
 
   return <main className="container">
     <AdminHero icon={SlidersHorizontal} title="Reports" subtitle="Pick the columns and filters you want, then view or download the result." />
-    <nav className="report-tabs" aria-label="Report sections">
-      <Link href="/admin/reports">General</Link>
-      <Link href="/admin/reports/assessment">Assessment</Link>
-      <Link href="/admin/reports/feedback">Feedback</Link>
-      <Link className="active" href="/admin/reports/custom">Custom</Link>
-      <Link href="/admin/reports/infographic">Infographic</Link>
-    </nav>
+    <ReportTabs active="/admin/reports/custom" />
     <form className="card" method="get">
       <p className="muted">Tick the columns you want, then narrow the learners with any of the filters. A filter with nothing ticked means <strong>any</strong>. One row is one learner on one course. Clicking the arrow again closes the drop down. The basic details (employee, company, location, designation, course, classroom, teacher and status) are always included; the columns you tick are added to them.</p>
       <div className="custom-report-form">

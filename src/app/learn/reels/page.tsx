@@ -4,7 +4,7 @@ import { loadStaffReelFeed } from "@/lib/staff-reel-feed";
 
 /**
  * Reels from your colleagues, one after another, best first. Open to everyone signed in.
- * Sending one is its own page in the menu (Send a reel). The rating an administrator gives is never read here.
+ * Sending one is its own page in the menu (Upload reels). The rating an administrator gives is never read here.
  */
 export default async function ReelsPage() {
   const user = await requireUser();

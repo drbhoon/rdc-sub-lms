@@ -1,8 +1,8 @@
 import { BarChart3, Gauge, Library, Users } from "lucide-react";
+import { ReportTabs } from "@/components/report-tabs";
 import { AdminHero, StatTile, toneAt } from "@/components/admin-ui";
 import { withBase } from "@/lib/base-path";
 import { UserRole } from "@prisma/client";
-import Link from "next/link";
 import { db } from "@/lib/db";
 import { buildLeaderboardRows, formatDuration } from "@/lib/leaderboard";
 import { dateRangeWhere, getReportPeriod } from "@/lib/report-period";
@@ -111,13 +111,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
 
   return <main className="container">
     <AdminHero icon={BarChart3} title="Reports" subtitle="Learner progress, assessments, feedback and custom views of your training data." />
-    <nav className="report-tabs" aria-label="Report sections">
-      <Link className="active" href="/admin/reports">General</Link>
-      <Link href="/admin/reports/assessment">Assessment</Link>
-      <Link href="/admin/reports/feedback">Feedback</Link>
-      <Link href="/admin/reports/custom">Custom</Link>
-      <Link href="/admin/reports/infographic">Infographic</Link>
-    </nav>
+    <ReportTabs active="/admin/reports" />
     <form className="period-filter card" method="get">
       <label>Period
         <select name="period" defaultValue={period.key}>

@@ -5,11 +5,13 @@ import { coverFor } from "@/lib/course-cover";
 import { withBase } from "@/lib/base-path";
 import { Prisma, UserRole } from "@prisma/client";
 import { archiveEmployee, archiveNotInMaster, checkDuplicateEmployees, createEmployee, deleteEmployee, importEmployeesFromMaster, removeSameNameDuplicates, restoreEmployee, updateUserRoles } from "@/actions/employees";
+import { AlphaIndex } from "@/components/alpha-index";
 import { BulkArchive } from "@/components/bulk-archive";
 import { ActionForm } from "@/components/action-form";
 import { CollapsibleCard } from "@/components/collapsible-card";
 import { EmployeeCourseEnrollmentForm } from "@/components/employee-course-enrollment-form";
 import { EmployeeImportForm } from "@/components/employee-import-form";
+import { ALPHABET, countByLetter, parseLetter } from "@/lib/alpha-index";
 import { db } from "@/lib/db";
 import { chooseKeeper } from "@/lib/employee-duplicates";
 import { findPossibleDuplicates, findSameNameRecords } from "@/lib/employee-lifecycle";
@@ -42,6 +44,13 @@ function employeeSearch(query: string): Prisma.EmployeeWhereInput {
   };
 }
 
+/** The A to Z index: people whose name starts with the letter (or, for "#", with anything that is not a letter). */
+function letterWhere(letter: string): Prisma.EmployeeWhereInput {
+  if (!letter) return {};
+  if (letter === "#") return { NOT: { OR: ALPHABET.map((item) => ({ name: { startsWith: item, mode: Prisma.QueryMode.insensitive } })) } };
+  return { name: { startsWith: letter, mode: Prisma.QueryMode.insensitive } };
+}
+
 const initialsOf = (name: string) =>
   name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase()).join("") || "?";
 
@@ -64,9 +73,10 @@ function sourceWhere(filter: SourceFilter, cutoff: Date | null): Prisma.Employee
   return {};
 }
 
-export default async function EmployeesPage({ searchParams }: { searchParams: Promise<{ q?: string; src?: string; view?: string }> }) {
+export default async function EmployeesPage({ searchParams }: { searchParams: Promise<{ q?: string; src?: string; view?: string; letter?: string }> }) {
   const actor = await requireRole(UserRole.SUPER_ADMIN);
-  const { q, src, view } = await searchParams;
+  const { q, src, view, letter: letterParam } = await searchParams;
+  const letter = parseLetter(letterParam);
   const query = (q ?? "").trim().slice(0, 100);
   // The Archive holds people who left or were replaced; the main list holds everyone current.
   const archiveView = view === "archive";
@@ -74,8 +84,10 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Pr
   const sourceFilter: SourceFilter = !archiveView && SOURCES.some((item) => item.value === src) ? (src as SourceFilter) : "";
   const lastSeen = (await db.employee.aggregate({ _max: { masterSeenAt: true } }))._max.masterSeenAt;
   const seenCutoff = lastSeen ? new Date(lastSeen.getTime() - SEEN_WINDOW_MS) : null;
-  const where: Prisma.EmployeeWhereInput = { AND: [archiveView ? { archivedAt: { not: null } } : currentOnly, employeeSearch(query), sourceWhere(sourceFilter, seenCutoff)] };
-  const [employees, matching, total, allocatable, activeCourses, companies] = await Promise.all([
+  // The list the search and source choices describe, before any letter is picked: the index counts come from it.
+  const listWhere: Prisma.EmployeeWhereInput[] = [archiveView ? { archivedAt: { not: null } } : currentOnly, employeeSearch(query), sourceWhere(sourceFilter, seenCutoff)];
+  const where: Prisma.EmployeeWhereInput = { AND: [...listWhere, letterWhere(letter)] };
+  const [employees, matching, total, allocatable, activeCourses, companies, indexNames] = await Promise.all([
     db.employee.findMany({
       where,
       include: { company: true, enrollments: { select: { courseId: true } }, user: { include: { roles: true, coursesTaught: { include: { course: true } } } } },
@@ -104,7 +116,18 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Pr
       take: 1000,
     }),
     db.company.findMany({ orderBy: { name: "asc" } }),
+    db.employee.findMany({ where: { AND: listWhere }, select: { name: true } }),
   ]);
+  const letterCounts = countByLetter(indexNames.map((row) => row.name));
+  const indexHref = (next: string) => {
+    const params = new URLSearchParams();
+    if (archiveView) params.set("view", "archive");
+    if (query) params.set("q", query);
+    if (sourceFilter) params.set("src", sourceFilter);
+    if (next) params.set("letter", next);
+    const text = params.toString();
+    return `/admin/employees${text ? `?${text}` : ""}#employee-list`;
+  };
 
   // How the two databases differ, at a glance.
   const [inMasterCount, uploadedCount, archivedCount, currentCount, possibleDuplicates, sameName] = await Promise.all([
@@ -125,7 +148,7 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Pr
   });
   const lastSyncDetail = (lastSync?.metadata ?? {}) as { created?: number; updated?: number; skippedNoEmail?: number; clashes?: string[]; conflicts?: number; failedChunks?: number; archivedLeavers?: number; restored?: number; retiredDuplicates?: number };
 
-  return <main className="container">
+  return <main className="container wide">
     <AdminHero icon={Users} title="Employees" subtitle="Search people, manage their roles, and bring in or enrol learners.">
       <a className="button hero-button" href={withBase("/api/employees/export")}>Download employee data Excel</a>
     </AdminHero>
@@ -134,7 +157,7 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Pr
       <Link className={archiveView ? "active" : undefined} href="/admin/employees?view=archive">Archive ({archivedCount})</Link>
     </nav>
     <div className="employees-layout">
-      <section className="card">
+      <section className="card" id="employee-list">
         <h2>{archiveView ? "Archive" : "Employee master"}</h2>
         {archiveView && <p className="muted">People who have left, or whose record was replaced by a newer one, or who an admin archived. Nothing here is deleted: their courses, results and certificates are kept and still appear in reports. They cannot sign in and are not offered for enrolment. Restore brings someone back.</p>}
         <form className="employee-search" method="get" role="search">
@@ -151,11 +174,12 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Pr
             {SOURCES.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
           </select>}
           <button type="submit">Search</button>
-          {(query || sourceFilter) && <a className="button secondary" href={withBase(archiveView ? "/admin/employees?view=archive" : "/admin/employees")}>Clear</a>}
+          {(query || sourceFilter || letter) && <a className="button secondary" href={withBase(archiveView ? "/admin/employees?view=archive" : "/admin/employees")}>Clear</a>}
         </form>
+        <AlphaIndex counts={letterCounts} active={letter} hrefFor={indexHref} total={indexNames.length} />
         <p className="muted">
-          {query || sourceFilter
-            ? `${matching} of ${total} employees match${query ? ` "${query}"` : ""}${sourceFilter ? ` (${SOURCES.find((item) => item.value === sourceFilter)?.label.toLowerCase()})` : ""}${matching > employees.length ? ` - showing the first ${employees.length}; narrow the search to see the rest` : ""}.`
+          {query || sourceFilter || letter
+            ? `${matching} of ${total} employees match${query ? ` "${query}"` : ""}${sourceFilter ? ` (${SOURCES.find((item) => item.value === sourceFilter)?.label.toLowerCase()})` : ""}${letter ? ` (names starting with ${letter})` : ""}${matching > employees.length ? ` - showing the first ${employees.length}; narrow the search to see the rest` : ""}.`
             : `${total} employees${total > employees.length ? ` - showing the first ${employees.length} alphabetically. Search to find anyone else` : ""}.`}
         </p>
         {!archiveView && <p className="source-summary">
@@ -165,35 +189,36 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Pr
           {!lastSeen && <span className="muted"> Press “Sync Employee Data with Master” once to compare the two.</span>}
         </p>}
         {archiveView && <div className="table-wrap">
-          <table>
+          <table className="table-compact stack-table">
             <thead><tr><th>Employee</th><th>Company</th><th>Archived</th><th>Why</th><th>History</th><th>Restore</th></tr></thead>
             <tbody>
               {employees.map((employee) => <tr key={employee.id}>
-                <td><div className="person"><span className="avatar" style={{ background: coverFor(employee.name) }} aria-hidden="true">{initialsOf(employee.name)}</span><div><strong>{employee.name}</strong><br /><span className="muted">{employee.employeeCode} - {employee.email}</span></div></div></td>
-                <td>{employee.company.name}{employee.locationPlant && <><br /><span className="muted">{employee.locationPlant}</span></>}</td>
-                <td>{employee.archivedAt ? formatIst(employee.archivedAt) : ""}</td>
-                <td><span className="status-pill">{employee.archiveReason ?? "Archived"}</span></td>
-                <td><a className="button secondary" href={withBase(`/admin/learners/${employee.id}`)}>View activity</a> <a className="button secondary" href={withBase(`/api/view-as/start?employee=${employee.id}`)}>View as learner</a></td>
-                <td><ActionForm action={restoreEmployee} submitLabel="Restore"><input type="hidden" name="employeeId" value={employee.id} /></ActionForm></td>
+                <td data-label="Employee"><div className="person"><span className="avatar" style={{ background: coverFor(employee.name) }} aria-hidden="true">{initialsOf(employee.name)}</span><div><strong>{employee.name}</strong><span className="sub">{employee.employeeCode} · {employee.email}</span></div></div></td>
+                <td data-label="Company">{employee.company.name}{employee.locationPlant && <span className="sub">{employee.locationPlant}</span>}</td>
+                <td data-label="Archived">{employee.archivedAt ? formatIst(employee.archivedAt) : ""}</td>
+                <td data-label="Why"><span className="status-pill">{employee.archiveReason ?? "Archived"}</span></td>
+                <td data-label="History"><div className="row-actions"><a className="button secondary small" href={withBase(`/admin/learners/${employee.id}`)}>Activity</a><a className="button secondary small" href={withBase(`/api/view-as/start?employee=${employee.id}`)}>View as learner</a></div></td>
+                <td data-label="Restore"><ActionForm action={restoreEmployee} submitLabel="Restore" buttonClassName="small"><input type="hidden" name="employeeId" value={employee.id} /></ActionForm></td>
               </tr>)}
               {!employees.length && <tr><td colSpan={6}>{query ? "No archived employee matches this search." : "Nobody is archived."}</td></tr>}
             </tbody>
           </table>
         </div>}
-        {!archiveView && <>
+        {!archiveView && <details className="bulk-tools">
+          <summary>Clear out people who are not in the master</summary>
           <p className="muted">
-            To clear out people who are not in the master: choose “Not in master” in the list above and press Search, tick the people,
-            or use Select all, and archive them together. Teachers, Super Admins and you are never ticked.
+            Choose “Not in master” in the list above and press Search, tick the people, or use Select all, and archive them together.
+            Teachers, Super Admins and you are never ticked.
           </p>
           <BulkArchive action={archiveNotInMaster} canRun={Boolean(seenCutoff)}
             eligible={employees.filter((employee) => {
               const heldRoles = employee.user?.roles.map((role) => role.role) ?? [];
               return Boolean(seenCutoff) && !(employee.masterSeenAt && employee.masterSeenAt >= seenCutoff!) && actor.employeeId !== employee.id && !heldRoles.includes(UserRole.SUPER_ADMIN) && !heldRoles.includes(UserRole.TEACHER);
             }).length} />
-        </>}
+        </details>}
         {!archiveView && <div className="table-wrap">
-          <table>
-            <thead><tr><th>Select</th><th>Employee</th><th>Company</th><th>Department</th><th>Status</th><th>Source</th><th>Learner view</th><th>Roles</th><th>Delete</th></tr></thead>
+          <table className="table-compact stack-table">
+            <thead><tr><th className="col-select">Select</th><th>Employee</th><th>Company / department</th><th>Status</th><th>Roles</th><th>Actions</th></tr></thead>
             <tbody>
               {employees.map((employee) => {
                 const roles = new Set(employee.user?.roles.map((role) => role.role) ?? []);
@@ -202,27 +227,28 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Pr
                 // Only people the master does not know, who hold no Teacher or Super Admin role, and not you.
                 const tickable = Boolean(seenCutoff) && !inMaster && actor.employeeId !== employee.id && !roles.has(UserRole.SUPER_ADMIN) && !roles.has(UserRole.TEACHER);
                 return <tr key={employee.id}>
-                  <td>{tickable ? <input type="checkbox" name="employeeIds" value={employee.id} form="bulk-archive" aria-label={`Select ${employee.name}`} /> : null}</td>
-                  <td><div className="person"><span className="avatar" style={{ background: coverFor(employee.name) }} aria-hidden="true">{initialsOf(employee.name)}</span><div><strong>{employee.name}</strong><br /><span className="muted">{employee.employeeCode} - {employee.email}</span></div></div></td>
-                  <td>{employee.company.name}{employee.locationPlant && <><br /><span className="muted">{employee.locationPlant}</span></>}</td>
-                  <td>{employee.department}<br /><span className="muted">{employee.designation}</span></td>
-                  <td><span className={`status-pill${employee.status === "ACTIVE" ? " status-completed" : ""}`}>{employee.status === "ACTIVE" ? "Active" : "Inactive"}</span></td>
-                  <td>{seenCutoff && employee.masterSeenAt && employee.masterSeenAt >= seenCutoff
-                    ? <span className="status-pill status-completed">In master</span>
-                    : <span className="status-pill source-warn">{employee.source === "UPLOAD" ? "Uploaded" : "Not in master"}</span>}</td>
-                  <td><a className="button secondary" href={withBase(`/admin/learners/${employee.id}`)}>View activity</a> <a className="button secondary" href={withBase(`/api/view-as/start?employee=${employee.id}`)}>View as learner</a></td>
-                  <td>
-                    {employee.user && employee.status === "ACTIVE" ? <ActionForm action={updateUserRoles} submitLabel="Save roles">
+                  <td className="col-select">{tickable ? <input type="checkbox" name="employeeIds" value={employee.id} form="bulk-archive" aria-label={`Select ${employee.name}`} /> : null}</td>
+                  <td data-label="Employee"><div className="person"><span className="avatar" style={{ background: coverFor(employee.name) }} aria-hidden="true">{initialsOf(employee.name)}</span><div><strong>{employee.name}</strong><span className="sub">{employee.employeeCode} · {employee.email}</span></div></div></td>
+                  <td data-label="Company / department">{employee.company.name}{employee.locationPlant && ` · ${employee.locationPlant}`}<span className="sub">{[employee.department, employee.designation].filter(Boolean).join(" · ")}</span></td>
+                  <td data-label="Status"><div className="pill-stack">
+                    <span className={`status-pill${employee.status === "ACTIVE" ? " status-completed" : ""}`}>{employee.status === "ACTIVE" ? "Active" : "Inactive"}</span>
+                    {seenCutoff && employee.masterSeenAt && employee.masterSeenAt >= seenCutoff
+                      ? <span className="status-pill status-completed">In master</span>
+                      : <span className="status-pill source-warn">{employee.source === "UPLOAD" ? "Uploaded" : "Not in master"}</span>}
+                  </div></td>
+                  <td data-label="Roles">
+                    {employee.user && employee.status === "ACTIVE" ? <ActionForm action={updateUserRoles} submitLabel="Save" className="roles-form" buttonClassName="small">
                       <input type="hidden" name="userId" value={employee.user.id} />
                       <span className="badge">Learner</span>
                       <label className="checkbox"><input type="checkbox" name="teacher" defaultChecked={roles.has(UserRole.TEACHER)} />Teacher</label>
                       <label className="checkbox"><input type="checkbox" name="admin" defaultChecked={roles.has(UserRole.ADMIN)} />Admin</label>
                       <label className="checkbox"><input type="checkbox" name="superAdmin" defaultChecked={roles.has(UserRole.SUPER_ADMIN)} />Super Admin</label>
-                      {taughtCount > 0 && <p className="muted">Assigned to {taughtCount} course(s). Reassign before removing teacher role.</p>}
+                      {taughtCount > 0 && <p className="muted sub">Assigned to {taughtCount} course(s). Reassign before removing teacher role.</p>}
                     </ActionForm> : <span className="muted">Inactive</span>}
                   </td>
-                  <td>
-                    {actor.employeeId === employee.id ? <span className="muted">Current login cannot be deleted.</span> : <details className="row-danger"><summary>Archive / delete…</summary>
+                  <td data-label="Actions">
+                    <div className="row-actions"><a className="button secondary small" href={withBase(`/admin/learners/${employee.id}`)}>Activity</a><a className="button secondary small" href={withBase(`/api/view-as/start?employee=${employee.id}`)}>View as learner</a></div>
+                    {actor.employeeId === employee.id ? <span className="muted sub">Current login cannot be deleted.</span> : <details className="row-danger"><summary>Archive / delete…</summary>
                       <ActionForm action={archiveEmployee} submitLabel="Move to Archive">
                         <input type="hidden" name="employeeId" value={employee.id} />
                         <span className="muted">Keeps all their history, hides them from this list and stops sign-in. You can restore them.</span>
@@ -236,7 +262,7 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Pr
                   </td>
                 </tr>;
               })}
-              {!employees.length && <tr><td colSpan={9}>{query || sourceFilter ? "No employee matches these choices." : "No employees have been imported."}</td></tr>}
+              {!employees.length && <tr><td colSpan={6}>{query || sourceFilter || letter ? "No employee matches these choices." : "No employees have been imported."}</td></tr>}
             </tbody>
           </table>
         </div>}

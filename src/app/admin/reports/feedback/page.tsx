@@ -1,7 +1,7 @@
 import { ListChecks, MessageSquare, Star } from "lucide-react";
+import { ReportTabs } from "@/components/report-tabs";
 import { AdminHero, StatTile, toneAt } from "@/components/admin-ui";
 import { UserRole } from "@prisma/client";
-import Link from "next/link";
 import { withBase } from "@/lib/base-path";
 import { db } from "@/lib/db";
 import { requireRole } from "@/lib/session";
@@ -56,7 +56,7 @@ export default async function FeedbackReportsPage({ searchParams }: { searchPara
 
   return <main className="container">
     <AdminHero icon={MessageSquare} title="Feedback reports" subtitle="What learners said about each module, question by question." />
-    <nav className="report-tabs" aria-label="Report sections"><Link href="/admin/reports">General</Link><Link href="/admin/reports/assessment">Assessment</Link><Link className="active" href="/admin/reports/feedback">Feedback</Link><Link href="/admin/reports/custom">Custom</Link><Link href="/admin/reports/infographic">Infographic</Link></nav>
+    <ReportTabs active="/admin/reports/feedback" />
     <form className="period-filter card" method="get">
       <label>Course<select name="courseId" defaultValue={selectedCourseId}>{courses.map((course) => <option key={course.id} value={course.id}>{course.title}</option>)}</select></label>
       <label>Feedback version<select name="formId" defaultValue={selectedFormId}>{selectedCourse?.feedbackForms.map((item) => <option key={item.id} value={item.id}>v{item.version} - {item.title} ({item.courseContent?.lessons[0]?.title ?? (item.kind === "FINAL" ? "Final assessment" : "Whole course")})</option>)}</select></label>
