@@ -1,3 +1,4 @@
+import { UserRole } from "@prisma/client";
 import { notFound } from "next/navigation";
 import { approveContent, editLesson, rejectContent, setCourseStatus } from "@/actions/courses";
 import { ActionForm } from "@/components/action-form";
@@ -14,6 +15,8 @@ import { TeacherEvaluationPanel } from "@/components/teacher-evaluation-panel";
 import { parseQuizQuestions } from "@/lib/ai-study-pack";
 import { requireCourseManager } from "@/lib/course-access";
 import { db } from "@/lib/db";
+import { hasEffectiveRole } from "@/lib/roles";
+import { loadQuizOfflineNotes } from "@/lib/quiz-offline-notes";
 import { buildLeaderboardRows, formatDuration } from "@/lib/leaderboard";
 import { classroomScope, enrollmentScopeWhere } from "@/lib/classroom-scope";
 import { answerLearnerQuestion } from "@/actions/course-questions";
@@ -67,6 +70,7 @@ export default async function TeacherCourse({ params }: { params: Promise<{ id: 
     },
   });
   if (!course) notFound();
+  const offlineNotes = await loadQuizOfflineNotes(course.id);
   const aiLearners = await loadAiHistoryLearners(id);
   const teacherLearners = await loadTeacherQaLearners(id, viewer);
   const activeContents = course.contents.filter((content) => !content.rejectedAt);
@@ -221,6 +225,8 @@ export default async function TeacherCourse({ params }: { params: Promise<{ id: 
           assessments={course.assessments.filter((assessment) => assessment.kind !== "FINAL")}
           feedbackForms={course.feedbackForms}
           hasFinalAssessment={course.assessments.some((assessment) => assessment.kind === "FINAL" && assessment.status === "ACTIVE")}
+          offlineNotes={offlineNotes}
+          canChangeStatus={hasEffectiveRole(viewer, UserRole.ADMIN)}
           collapsible
         />
       </aside>

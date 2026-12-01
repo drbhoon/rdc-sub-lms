@@ -24,6 +24,7 @@ import { loadAiHistoryLearners } from "@/lib/ai-history";
 import { loadTeacherQaLearners } from "@/lib/teacher-qa";
 import { buildLeaderboardRows, formatDuration } from "@/lib/leaderboard";
 import { db } from "@/lib/db";
+import { loadQuizOfflineNotes } from "@/lib/quiz-offline-notes";
 import { env } from "@/lib/env";
 import { eligibleLearnerForCourseWhere } from "@/lib/enrollment-eligibility";
 import { requireRole } from "@/lib/session";
@@ -60,6 +61,7 @@ export default async function CourseAdminPage({ params }: { params: Promise<{ id
     },
   });
   if (!course) notFound();
+  const offlineNotes = await loadQuizOfflineNotes(course.id);
 
   // What learners asked the AI and their teacher is read by a Super Admin or the teacher, not by an Admin.
   const aiLearners = isSuperAdmin ? await loadAiHistoryLearners(id) : [];
@@ -234,6 +236,8 @@ export default async function CourseAdminPage({ params }: { params: Promise<{ id
           assessments={course.assessments.filter((assessment) => assessment.kind !== "FINAL")}
           feedbackForms={course.feedbackForms}
           hasFinalAssessment={course.assessments.some((assessment) => assessment.kind === "FINAL" && assessment.status === "ACTIVE")}
+          offlineNotes={offlineNotes}
+          canChangeStatus
         />
 
         <CourseGradingPanel courseId={course.id} />

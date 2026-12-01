@@ -1,9 +1,11 @@
-import { setAssessmentStatus, uploadAssessment } from "@/actions/assessments";
+import { uploadAssessment } from "@/actions/assessments";
 import { setFeedbackFormActive, uploadFeedbackTemplate } from "@/actions/feedback";
 import { ActionForm } from "@/components/action-form";
 import { CollapsibleCard } from "@/components/collapsible-card";
 import { ModuleTabs, type ModuleTab } from "@/components/module-tabs";
+import { QuizStatusButton } from "@/components/quiz-status-button";
 import { withBase } from "@/lib/base-path";
+import type { QuizOfflineNote } from "@/lib/quiz-offline-notes";
 
 type Module = { id: string; version: number; isPublished: boolean; originalName: string; lessons: { title: string }[] };
 type Quiz = {
@@ -28,7 +30,7 @@ const moduleTitle = (module: Module) => module.lessons[0]?.title ?? module.origi
  * Quizzes and forms uploaded before they were per-module (no module) get a
  * "Whole course" tab of their own, shown only when there are any.
  */
-export function ModuleActivities({ courseId, passPercentage, modules, assessments, feedbackForms, hasFinalAssessment = false, collapsible = false }: {
+export function ModuleActivities({ courseId, passPercentage, modules, assessments, feedbackForms, hasFinalAssessment = false, offlineNotes = {}, canChangeStatus = false, collapsible = false }: {
   courseId: string;
   passPercentage: number;
   modules: Module[];
@@ -36,6 +38,10 @@ export function ModuleActivities({ courseId, passPercentage, modules, assessment
   feedbackForms: Form[];
   /** A live final assessment exists, so its feedback form can be set up. */
   hasFinalAssessment?: boolean;
+  /** For a module with no live quiz: who took it offline, and when. */
+  offlineNotes?: Record<string, QuizOfflineNote>;
+  /** Administrators only: putting a quiz live or taking it offline. A teacher can upload but not switch. */
+  canChangeStatus?: boolean;
   /** Fold the card under its heading (the teacher's page). */
   collapsible?: boolean;
 }) {
@@ -55,7 +61,7 @@ export function ModuleActivities({ courseId, passPercentage, modules, assessment
     id: module.id,
     label: `Module ${ordered.indexOf(module) + 1}: ${moduleTitle(module)}${live.includes(module) ? "" : " (not live)"}`,
     panel: <div className="module-parts">
-      <QuizPart courseId={courseId} passPercentage={passPercentage} moduleId={module.id} canUpload={live.includes(module)}
+      <QuizPart courseId={courseId} passPercentage={passPercentage} moduleId={module.id} canUpload={live.includes(module)} offlineNote={offlineNotes[module.id]} canChangeStatus={canChangeStatus}
         quizzes={assessments.filter((item) => item.courseContentId === module.id)} />
       <FeedbackPart courseId={courseId} moduleId={module.id} canUpload={live.includes(module)}
         forms={feedbackForms.filter((item) => item.courseContentId === module.id)} />
@@ -66,7 +72,7 @@ export function ModuleActivities({ courseId, passPercentage, modules, assessment
       id: "whole-course",
       label: "Whole course (older uploads)",
       panel: <div className="module-parts">
-        <QuizPart courseId={courseId} passPercentage={passPercentage} moduleId={null} canUpload={false} quizzes={wholeCourseQuizzes} />
+        <QuizPart courseId={courseId} passPercentage={passPercentage} moduleId={null} canUpload={false} canChangeStatus={canChangeStatus} quizzes={wholeCourseQuizzes} />
         <FeedbackPart courseId={courseId} moduleId={null} canUpload={false} forms={wholeCourseForms} />
       </div>,
     });
@@ -113,24 +119,26 @@ export function ModuleActivities({ courseId, passPercentage, modules, assessment
   />;
 }
 
-function QuizPart({ courseId, passPercentage, moduleId, canUpload, quizzes }: {
-  courseId: string; passPercentage: number; moduleId: string | null; canUpload: boolean; quizzes: Quiz[];
+function QuizPart({ courseId, passPercentage, moduleId, canUpload, quizzes, offlineNote, canChangeStatus }: {
+  courseId: string; passPercentage: number; moduleId: string | null; canUpload: boolean; quizzes: Quiz[]; offlineNote?: QuizOfflineNote; canChangeStatus: boolean;
 }) {
   const active = quizzes.filter((quiz) => quiz.status === "ACTIVE");
   const others = quizzes.filter((quiz) => quiz.status !== "ACTIVE");
+  // What this page believes is live: sent with each button so an out-of-date page cannot undo a newer change.
+  const liveId = active[0]?.id ?? "";
   const attempts = quizzes.reduce((sum, quiz) => sum + quiz.attempts.length, 0);
   return <div className="module-part">
     <h4>MCQ quiz</h4>
     {active.map((quiz) => <div key={quiz.id}>
       <p><span className="badge">Live</span> <strong>{quiz.title}</strong> v{quiz.version}</p>
       <p className="muted">{quiz.questionsPerAttempt ?? quiz.questions.length} of {quiz.questions.length} questions per attempt · {Math.ceil(quiz.timeLimitSeconds / 60)} min · pass {quiz.passPercentage}% · shuffle {quiz.shuffleQuestions ? "on" : "off"} · {quiz.attempts.length} submitted</p>
-      <StatusButton assessmentId={quiz.id} active />
+      {canChangeStatus && <QuizStatusButton assessmentId={quiz.id} goLive={false} expectedLiveId={liveId} />}
     </div>)}
-    {!active.length && <p className="muted">No live quiz.</p>}
+    {!active.length && <p className="muted">No live quiz.{offlineNote && <> Taken offline by {offlineNote.by} on {offlineNote.at}.</>}</p>}
     {others.length > 0 && <details>
       <summary>Earlier versions ({others.length})</summary>
       <div className="table-wrap"><table><thead><tr><th>Version</th><th>Questions</th><th>Submitted</th><th></th></tr></thead><tbody>
-        {others.map((quiz) => <tr key={quiz.id}><td>v{quiz.version}<br /><span className="muted">{quiz.title}</span></td><td>{quiz.questions.length}</td><td>{quiz.attempts.length}</td><td><StatusButton assessmentId={quiz.id} active={false} /></td></tr>)}
+        {others.map((quiz) => <tr key={quiz.id}><td>v{quiz.version}<br /><span className="muted">{quiz.title}</span></td><td>{quiz.questions.length}</td><td>{quiz.attempts.length}</td><td>{canChangeStatus && <QuizStatusButton assessmentId={quiz.id} goLive expectedLiveId={liveId} hasOtherLive={active.length > 0} />}</td></tr>)}
       </tbody></table></div>
     </details>}
     {canUpload && moduleId && <details>
@@ -149,14 +157,6 @@ function QuizPart({ courseId, passPercentage, moduleId, canUpload, quizzes }: {
     </details>}
     {attempts > 0 && moduleId && <p><a href={withBase(`/api/courses/${courseId}/assessment-results?module=${moduleId}`)}>Download this module&apos;s results</a></p>}
   </div>;
-}
-
-function StatusButton({ assessmentId, active }: { assessmentId: string; active: boolean }) {
-  return <form action={setAssessmentStatus}>
-    <input type="hidden" name="assessmentId" value={assessmentId} />
-    <input type="hidden" name="status" value={active ? "INACTIVE" : "ACTIVE"} />
-    <button className="secondary">{active ? "Take offline" : "Make live"}</button>
-  </form>;
 }
 
 function FeedbackPart({ courseId, moduleId, canUpload, forms, scope }: { courseId: string; moduleId: string | null; canUpload: boolean; forms: Form[]; scope?: "final" }) {

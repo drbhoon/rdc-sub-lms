@@ -9,6 +9,7 @@ import { parseAssessmentRows } from "@/lib/assessment-import";
 import { selectAttemptQuestions } from "@/lib/assessment-selection";
 import { requireCourseBuilder } from "@/lib/course-access";
 import { db } from "@/lib/db";
+import { decideQuizStatusChange } from "@/lib/quiz-status";
 import { emptyAttempts, loadFinalAttempts, loadFinalSchedules, sittingForEnrollment } from "@/lib/final-schedule";
 import { requireRole, requireUser } from "@/lib/session";
 import { readTabularFile } from "@/lib/tabular-import";
@@ -58,7 +59,11 @@ export async function uploadAssessment(_: ActionState, formData: FormData): Prom
     }
     const latest = await db.assessment.aggregate({ where: { courseId, courseContentId }, _max: { version: true } });
     const version = (latest._max.version ?? 0) + 1;
+    const replacedIds: string[] = [];
     const assessment = await db.$transaction(async (tx) => {
+      // Remember what this upload replaces, so the audit trail can say what it switched off.
+      const replaced = await tx.assessment.findMany({ where: { courseId, courseContentId, status: AssessmentStatus.ACTIVE }, select: { id: true } });
+      replacedIds.push(...replaced.map((item) => item.id));
       await tx.assessment.updateMany({ where: { courseId, courseContentId, status: AssessmentStatus.ACTIVE }, data: { status: AssessmentStatus.INACTIVE } });
       return tx.assessment.create({
         data: {
@@ -87,7 +92,7 @@ export async function uploadAssessment(_: ActionState, formData: FormData): Prom
         },
       });
     });
-    await audit(actor.id, "ASSESSMENT_UPLOADED", "Assessment", assessment.id, { courseId, courseContentId, questionCount: questions.length, questionsPerAttempt: parsed.data.questionsPerAttempt, fileName: file.name, timeLimitMinutes: parsed.data.timeLimitMinutes, shuffleQuestions: formData.get("shuffleQuestions") === "on" });
+    await audit(actor.id, "ASSESSMENT_UPLOADED", "Assessment", assessment.id, { courseId, courseContentId, replacedAssessmentIds: replacedIds, questionCount: questions.length, questionsPerAttempt: parsed.data.questionsPerAttempt, fileName: file.name, timeLimitMinutes: parsed.data.timeLimitMinutes, shuffleQuestions: formData.get("shuffleQuestions") === "on" });
     revalidatePath(`/admin/courses/${courseId}`);
     revalidatePath(`/teacher/courses/${courseId}`);
     revalidatePath(`/learn/courses/${courseId}`);
@@ -102,18 +107,27 @@ export async function setAssessmentStatus(formData: FormData) {
   const status = String(formData.get("status") ?? "") as AssessmentStatus;
   if (status !== AssessmentStatus.ACTIVE && status !== AssessmentStatus.INACTIVE) throw new Error("Invalid assessment status.");
   const assessment = await db.assessment.findUniqueOrThrow({ where: { id: assessmentId } });
-  const actor = await requireCourseBuilder(assessment.courseId);
-  await db.$transaction(async (tx) => {
-    if (status === AssessmentStatus.ACTIVE) {
-      // Same module only — a different module's quiz is a different quiz and
-      // is untouched by this one activating. Same KIND too: the final and a
-      // legacy whole-course quiz both have no module, and switching one on
-      // must not switch the other off.
-      await tx.assessment.updateMany({ where: { courseId: assessment.courseId, courseContentId: assessment.courseContentId, kind: assessment.kind, status: AssessmentStatus.ACTIVE }, data: { status: AssessmentStatus.INACTIVE } });
-    }
+  // Putting a quiz live or taking it offline decides what learners can sit, so it is an administrator's call,
+  // not a teacher's (a teacher still uploads the quiz itself).
+  const actor = await requireRole(UserRole.ADMIN);
+  // What the page showed as this module's live quiz when it was drawn. A click from a page that is out of
+  // date (someone else has changed the module since) is not acted on: the page just redraws with the truth.
+  const expectedLiveId = String(formData.get("expectedLiveId") ?? "");
+  const outcome = await db.$transaction(async (tx) => {
+    // Same module only — a different module's quiz is a different quiz and is untouched by this one.
+    // Same KIND too: the final and a legacy whole-course quiz both have no module, and switching one on
+    // must not switch the other off.
+    const live = await tx.assessment.findMany({ where: { courseId: assessment.courseId, courseContentId: assessment.courseContentId, kind: assessment.kind, status: AssessmentStatus.ACTIVE }, select: { id: true }, orderBy: { version: "desc" } });
+    const decision = decideQuizStatusChange({ target: status, assessmentId, assessmentIsActive: assessment.status === AssessmentStatus.ACTIVE, expectedLiveId, currentLiveId: live[0]?.id ?? "" });
+    if (decision !== "apply") return { decision, switchedOff: [] as string[] };
+    const switchedOff = status === AssessmentStatus.ACTIVE ? live.map((item) => item.id) : [];
+    if (switchedOff.length) await tx.assessment.updateMany({ where: { id: { in: switchedOff } }, data: { status: AssessmentStatus.INACTIVE } });
     await tx.assessment.update({ where: { id: assessmentId }, data: { status } });
+    return { decision, switchedOff };
   });
-  await audit(actor.id, `ASSESSMENT_${status}`, "Assessment", assessmentId);
+  if (outcome.decision === "apply") {
+    await audit(actor.id, `ASSESSMENT_${status}`, "Assessment", assessmentId, { courseId: assessment.courseId, courseContentId: assessment.courseContentId, switchedOffAssessmentIds: outcome.switchedOff });
+  }
   revalidatePath(`/admin/courses/${assessment.courseId}`);
   revalidatePath(`/teacher/courses/${assessment.courseId}`);
   revalidatePath(`/learn/courses/${assessment.courseId}`);
