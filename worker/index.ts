@@ -8,6 +8,7 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { promisify } from "node:util";
 import { generateStudyPack } from "../src/lib/ai-study-pack";
+import { submitExpiredFinals } from "../src/lib/assessment-attempts";
 import { audit } from "../src/lib/audit";
 import { courseTextWithOcr } from "../src/lib/course-text";
 import { createDailyJob, scheduledTime } from "../src/lib/daily-schedule";
@@ -319,10 +320,24 @@ function startReelStarDelivery() {
   return () => { clearTimeout(first); clearInterval(timer); };
 }
 
+/** A final whose time ran out before the browser could send it is submitted from the answers saved as it went. */
+function startExpiredFinals() {
+  const run = async () => {
+    try {
+      const submitted = await submitExpiredFinals();
+      if (submitted) console.log(`[finals] ${submitted} expired final attempt(s) submitted from their saved answers`);
+    } catch (error) { console.error("[finals] could not submit expired attempts:", error instanceof Error ? error.message : error); }
+  };
+  const first = setTimeout(() => void run(), 45_000);
+  const timer = setInterval(() => void run(), 2 * 60_000);
+  return () => { clearTimeout(first); clearInterval(timer); };
+}
+
 async function main() {
   console.log("RDC LMS worker started");
   const stopDailyJobs = startDailyJobs();
   const stopReelStars = startReelStarDelivery();
+  const stopExpiredFinals = startExpiredFinals();
   try { await recoverInterruptedJobs(); } catch (error) { console.error("[worker] could not check for interrupted jobs:", error); }
   while (!stopping) {
     // One bad moment (the database restarting, a dropped connection) must not end the loop: the
@@ -346,6 +361,7 @@ async function main() {
   }
   stopDailyJobs();
   stopReelStars();
+  stopExpiredFinals();
   console.log("RDC LMS worker stopped");
 }
 

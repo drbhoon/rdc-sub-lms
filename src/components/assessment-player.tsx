@@ -1,7 +1,8 @@
 "use client";
 
-import { useActionState, useEffect, useMemo, useRef, useState } from "react";
-import { submitAssessment, type AssessmentSubmitState } from "@/actions/assessments";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { combineDrafts, sameDraft, type Choice, type Draft } from "@/lib/assessment-draft";
+import { clearDeviceCopy, readDeviceCopy, sendAnswers, writeDeviceCopy } from "@/lib/attempt-client";
 
 type Question = {
   id: string;
@@ -10,32 +11,96 @@ type Question = {
   options: { A: string; B: string; C: string; D: string };
 };
 
-type Answer = { questionId: string; selectedOption: "A" | "B" | "C" | "D" | null; timeSpentSeconds: number };
+type Result = { scorePercent: number; passed: boolean; message: string };
 
-export function AssessmentPlayer({ attemptId, questions, timeLimitSeconds, initialRemainingSeconds }: {
+export function AssessmentPlayer({ attemptId, questions, timeLimitSeconds, initialRemainingSeconds, savedAnswers, savedAt }: {
   attemptId: string; questions: Question[]; timeLimitSeconds: number;
   /** For an attempt picked up again: the time it has left, so reloading never hands out a fresh clock. */
   initialRemainingSeconds?: number;
+  /** What the server already holds for this attempt, and when it was saved. */
+  savedAnswers: Draft;
+  savedAt: number;
 }) {
-  const initialState: AssessmentSubmitState = {};
-  const [state, formAction, pending] = useActionState(submitAssessment, initialState);
   const [index, setIndex] = useState(0);
-  const [selected, setSelected] = useState<Record<string, "A" | "B" | "C" | "D">>({});
+  const [selected, setSelected] = useState<Draft>(savedAnswers);
   const [finished, setFinished] = useState(false);
   const [expired, setExpired] = useState(false);
   const [remaining, setRemaining] = useState(initialRemainingSeconds ?? timeLimitSeconds);
-  const submitForm = useRef<HTMLFormElement>(null);
+  const [problem, setProblem] = useState("");
+  const [sending, setSending] = useState(false);
+  const [failure, setFailure] = useState("");
+  const [result, setResult] = useState<Result | null>(null);
+  /** The answers as they are this instant, for the calls that run outside rendering. */
+  const latest = useRef<Draft>(savedAnswers);
+  const saving = useRef(false);
+  const saveTimer = useRef<number | undefined>(undefined);
+  const submitting = useRef(false);
+  const done = useRef(false);
+
   const question = questions[index];
-  const answers = useMemo<Answer[]>(() => questions.map((item) => ({
-    questionId: item.id,
-    selectedOption: selected[item.id] ?? null,
-    timeSpentSeconds: 0,
-  })), [questions, selected]);
-  const answerJson = useMemo(() => JSON.stringify(answers), [answers]);
-  const answeredCount = answers.filter((answer) => answer.selectedOption).length;
+  const answeredCount = questions.filter((item) => selected[item.id]).length;
+
+  // Save to the server. One call at a time; if more was picked meanwhile, or it failed, go round again.
+  const save = useCallback(() => {
+    const run = async () => {
+      if (saving.current || done.current || submitting.current) return;
+      saving.current = true;
+      const sent = latest.current;
+      const reply = await sendAnswers(attemptId, "PUT", sent);
+      saving.current = false;
+      if (done.current) return;
+      // Submitted elsewhere (another tab, or the clock ran out): show the result instead of a test that is over.
+      if (reply.submitted) { window.location.reload(); return; }
+      // No answer or a server fault passes by itself; a refusal (signed out, view-only) says why.
+      setProblem(reply.ok ? "" : reply.status === 401 || reply.status === 403 ? reply.message : "Connection problem: your answers are kept on this device and will be saved when it returns.");
+      if (reply.status === 403 || reply.status === 404) return;
+      if (reply.ok && sameDraft(sent, latest.current)) return;
+      window.clearTimeout(saveTimer.current);
+      saveTimer.current = window.setTimeout(() => void run(), reply.ok ? 500 : 5000);
+    };
+    window.clearTimeout(saveTimer.current);
+    saveTimer.current = window.setTimeout(() => void run(), 500);
+  }, [attemptId]);
+
+  // Picking the test up again (after a reload, a failed submit or a closed tab): put back what was answered.
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const restored = combineDrafts({ answers: savedAnswers, at: savedAt }, readDeviceCopy(attemptId));
+      latest.current = { ...restored, ...latest.current };
+      setSelected(latest.current);
+      if (Object.keys(latest.current).length) {
+        const next = questions.findIndex((item) => !latest.current[item.id]);
+        setIndex(next === -1 ? questions.length - 1 : next);
+      }
+      if (!sameDraft(latest.current, savedAnswers)) save();
+    }, 0);
+    return () => window.clearTimeout(timer);
+    // Once, when this attempt is opened.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [attemptId]);
+
+  useEffect(() => () => window.clearTimeout(saveTimer.current), []);
+
+  const submit = useCallback(async () => {
+    if (submitting.current || done.current) return;
+    submitting.current = true;
+    setSending(true);
+    setFailure("");
+    window.clearTimeout(saveTimer.current);
+    const reply = await sendAnswers(attemptId, "POST", latest.current);
+    submitting.current = false;
+    setSending(false);
+    if (reply.ok && reply.scorePercent !== undefined) {
+      done.current = true;
+      clearDeviceCopy(attemptId);
+      setResult({ scorePercent: reply.scorePercent, passed: Boolean(reply.passed), message: reply.message });
+    } else {
+      setFailure(reply.message);
+    }
+  }, [attemptId]);
 
   useEffect(() => {
-    if (!questions.length || finished || state.scorePercent !== undefined) return;
+    if (!questions.length || finished || result) return;
     const interval = window.setInterval(() => {
       setRemaining((current) => {
         if (current <= 1) {
@@ -48,30 +113,30 @@ export function AssessmentPlayer({ attemptId, questions, timeLimitSeconds, initi
       });
     }, 1000);
     return () => window.clearInterval(interval);
-  }, [finished, questions.length, state.scorePercent]);
+  }, [finished, questions.length, result]);
 
+  // Time over: submit by itself, and keep trying until it gets through.
   useEffect(() => {
-    if (expired && finished && submitForm.current && state.scorePercent === undefined) {
-      submitForm.current.requestSubmit();
-    }
-  }, [expired, finished, state.scorePercent]);
+    if (!expired || result || sending) return;
+    const timer = window.setTimeout(() => void submit(), failure ? 8000 : 0);
+    return () => window.clearTimeout(timer);
+  }, [expired, result, sending, failure, submit]);
 
-  function recordAnswer(selectedOption: "A" | "B" | "C" | "D") {
+  function recordAnswer(choice: Choice) {
     if (!question || finished) return;
-    setSelected((current) => ({ ...current, [question.id]: selectedOption }));
-  }
-
-  function finishAssessment() {
-    setFinished(true);
+    latest.current = { ...latest.current, [question.id]: choice };
+    setSelected(latest.current);
+    writeDeviceCopy(attemptId, latest.current);
+    save();
   }
 
   if (!questions.length) return <div className="card">No assessment questions are available.</div>;
 
-  if (state.scorePercent !== undefined) {
+  if (result) {
     return <div className="card assessment-result">
-      <h2>{state.passed ? "Assessment passed" : "Assessment submitted"}</h2>
-      <div className="stat">{state.scorePercent}%</div>
-      <p>{state.message}</p>
+      <h2>{result.passed ? "Assessment passed" : "Assessment submitted"}</h2>
+      <div className="stat">{result.scorePercent}%</div>
+      <p>{result.message}</p>
       <a className="button secondary" href="../">Back to course</a>
     </div>;
   }
@@ -80,12 +145,11 @@ export function AssessmentPlayer({ attemptId, questions, timeLimitSeconds, initi
     return <div className="card assessment-result">
       <h2>{expired ? "Time expired" : "Submit assessment"}</h2>
       <p>You answered {answeredCount} of {questions.length} questions.</p>
-      <form ref={submitForm} action={formAction} className="form">
-        <input type="hidden" name="attemptId" value={attemptId} />
-        <input type="hidden" name="answers" value={answerJson} />
-        {state.message && <p className="message error">{state.message}</p>}
-        <button disabled={pending}>{pending ? "Submitting..." : "Submit final answers"}</button>
-      </form>
+      {failure && <p className="message error-box" role="alert"><strong className="error">Not submitted yet.</strong> {failure}{expired ? " It will keep trying by itself." : ""}</p>}
+      <div className="button-row">
+        <button type="button" disabled={sending} onClick={() => void submit()}>{sending ? "Submitting..." : failure ? "Try again" : "Submit final answers"}</button>
+        {!expired && !sending && <button type="button" className="secondary" onClick={() => { setFailure(""); setFinished(false); }}>Back to the questions</button>}
+      </div>
     </div>;
   }
 
@@ -98,25 +162,26 @@ export function AssessmentPlayer({ attemptId, questions, timeLimitSeconds, initi
         <span className="badge">Question {index + 1} of {questions.length}</span>
         <div className="timer-pill"><span style={{ width: `${timerPercent}%` }} />{minutes}:{seconds}</div>
       </div>
+      {problem && <p className="message error-box" role="status">{problem}</p>}
       <h1>{question.questionText}</h1>
       <div className="assessment-options">
-        {(["A", "B", "C", "D"] as const).map((option) => <button className={`option-card ${selected[question.id] === option ? "option-selected" : ""}`} key={option} onClick={() => recordAnswer(option)}>
+        {(["A", "B", "C", "D"] as const).map((option) => <button type="button" className={`option-card ${selected[question.id] === option ? "option-selected" : ""}`} key={option} onClick={() => recordAnswer(option)}>
           <strong>{option}</strong> {question.options[option]}
         </button>)}
       </div>
       <div className="assessment-nav">
-        <button className="secondary" disabled={index === 0} onClick={() => setIndex((current) => Math.max(0, current - 1))}>Previous</button>
+        <button type="button" className="secondary" disabled={index === 0} onClick={() => setIndex((current) => Math.max(0, current - 1))}>Previous</button>
         {index + 1 < questions.length
-          ? <button onClick={() => setIndex((current) => Math.min(questions.length - 1, current + 1))}>Next</button>
-          : <button onClick={finishAssessment}>Review and submit</button>}
+          ? <button type="button" onClick={() => setIndex((current) => Math.min(questions.length - 1, current + 1))}>Next</button>
+          : <button type="button" onClick={() => setFinished(true)}>Review and submit</button>}
       </div>
     </section>
     <aside className="card">
       <h2>Progress</h2>
       <div className="progress"><span style={{ width: `${answeredCount / questions.length * 100}%` }} /></div>
       <p>{answeredCount} of {questions.length} answered.</p>
-      <p className="muted">The assessment submits automatically when the overall timer reaches zero.</p>
-      <button className="secondary" onClick={finishAssessment}>Submit now</button>
+      <p className="muted">Your answers are saved as you go. The assessment submits automatically when the overall timer reaches zero.</p>
+      <button type="button" className="secondary" onClick={() => setFinished(true)}>Submit now</button>
     </aside>
   </div>;
 }

@@ -6,12 +6,11 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { audit } from "@/lib/audit";
 import { parseAssessmentRows } from "@/lib/assessment-import";
-import { selectAttemptQuestions } from "@/lib/assessment-selection";
 import { requireCourseBuilder } from "@/lib/course-access";
 import { db } from "@/lib/db";
 import { decideQuizStatusChange } from "@/lib/quiz-status";
 import { emptyAttempts, loadFinalAttempts, loadFinalSchedules, sittingForEnrollment } from "@/lib/final-schedule";
-import { requireRole, requireUser } from "@/lib/session";
+import { requireRole } from "@/lib/session";
 import { readTabularFile } from "@/lib/tabular-import";
 
 type ActionState = { message?: string };
@@ -202,85 +201,4 @@ export async function startAssessment(formData: FormData) {
     throw error;
   }
   redirect(`/learn/courses/${assessment.courseId}/assessment/${attempt.id}`);
-}
-
-const answerSchema = z.object({
-  questionId: z.string(),
-  selectedOption: z.enum(["A", "B", "C", "D"]).nullable(),
-  timeSpentSeconds: z.number().int().min(0).max(3600),
-});
-
-export type AssessmentSubmitState = { message?: string; scorePercent?: number; passed?: boolean };
-
-export async function submitAssessment(_: AssessmentSubmitState, formData: FormData): Promise<AssessmentSubmitState> {
-  const user = await requireUser();
-  if (!user.employeeId) return { message: "Learner profile required." };
-  const attemptId = String(formData.get("attemptId") ?? "");
-  const rawAnswers = String(formData.get("answers") ?? "[]");
-  const attempt = await db.assessmentAttempt.findUnique({
-    where: { id: attemptId },
-    include: { assessment: { include: { questions: true } }, enrollment: true },
-  });
-  if (!attempt || attempt.employeeId !== user.employeeId) return { message: "Assessment attempt not found." };
-  if (attempt.status === "SUBMITTED") return { message: "This attempt has already been submitted.", scorePercent: attempt.scorePercent, passed: attempt.passed };
-
-  let decoded: unknown;
-  try {
-    decoded = JSON.parse(rawAnswers);
-  } catch {
-    return { message: "Assessment answers could not be read." };
-  }
-  const parsed = z.array(answerSchema).safeParse(decoded);
-  if (!parsed.success) return { message: "Assessment answers could not be read." };
-  const offeredQuestions = selectAttemptQuestions(
-    attempt.assessment.questions,
-    attempt.id,
-    attempt.totalQuestions || attempt.assessment.questions.length,
-    attempt.assessment.shuffleQuestions,
-  );
-  const questionMap = new Map(offeredQuestions.map((question) => [question.id, question]));
-  const answers = parsed.data.filter((answer) => questionMap.has(answer.questionId));
-  const seen = new Set<string>();
-  const normalized = answers.filter((answer) => {
-    if (seen.has(answer.questionId)) return false;
-    seen.add(answer.questionId);
-    return true;
-  });
-  const correctAnswers = normalized.filter((answer) => {
-    const question = questionMap.get(answer.questionId);
-    return Boolean(answer.selectedOption && question && answer.selectedOption === question.correctOption);
-  }).length;
-  const totalQuestions = offeredQuestions.length;
-  const scorePercent = totalQuestions ? Math.round((correctAnswers / totalQuestions) * 1000) / 10 : 0;
-  const elapsedSeconds = Math.max(0, Math.floor((Date.now() - attempt.startedAt.getTime()) / 1000));
-  const timeTakenSeconds = Math.min(elapsedSeconds, attempt.assessment.timeLimitSeconds);
-  const passed = scorePercent >= attempt.assessment.passPercentage;
-
-  await db.$transaction(async (tx) => {
-    for (const answer of normalized) {
-      const question = questionMap.get(answer.questionId)!;
-      await tx.assessmentAnswer.upsert({
-        where: { attemptId_questionId: { attemptId, questionId: answer.questionId } },
-        update: {
-          selectedOption: answer.selectedOption,
-          isCorrect: Boolean(answer.selectedOption && answer.selectedOption === question.correctOption),
-          timeSpentSeconds: answer.timeSpentSeconds,
-          answeredAt: new Date(),
-        },
-        create: {
-          attemptId,
-          questionId: answer.questionId,
-          selectedOption: answer.selectedOption,
-          isCorrect: Boolean(answer.selectedOption && answer.selectedOption === question.correctOption),
-          timeSpentSeconds: answer.timeSpentSeconds,
-        },
-      });
-    }
-    await tx.assessmentAttempt.update({
-      where: { id: attemptId },
-      data: { status: "SUBMITTED", correctAnswers, totalQuestions, scorePercent, timeTakenSeconds, passed, submittedAt: new Date() },
-    });
-  });
-  if (attempt.enrollment) revalidatePath(`/learn/courses/${attempt.enrollment.courseId}`);
-  return { message: passed ? `Passed with ${scorePercent}%.` : `Submitted with ${scorePercent}%.`, scorePercent, passed };
 }

@@ -542,6 +542,10 @@ model AssessmentAttempt {
   passed           Boolean                 @default(false)
   startedAt        DateTime                @default(now())
   submittedAt      DateTime?
+  /// Answers picked so far while the attempt is in progress (question id to option), saved as the learner
+  /// goes so nothing is lost if the submit fails. Cleared on submit; marking and reports never read it.
+  draftAnswers     Json?
+  draftSavedAt     DateTime?
   assessment       Assessment              @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
   employee         Employee                @relation(fields: [employeeId], references: [id], onDelete: Cascade)
   enrollment       Enrollment?             @relation(fields: [enrollmentId], references: [id], onDelete: SetNull)
