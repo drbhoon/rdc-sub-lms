@@ -577,7 +577,6 @@ option.option-live { color:#166534; background:#ecfdf3; font-weight:700; }
 .reel-caption { width:100%; max-width:420px; text-align:left; }
 .reel-caption p { margin:.25rem 0 0; opacity:.85; }
 .reel-course { display:block; font-size:.78rem; opacity:.75; text-transform:uppercase; letter-spacing:.04em; margin-bottom:.15rem; }
-.reels-page .reel-feed { height:min(80vh,760px); }
 .bulk-bar { display:grid; gap:.5rem; margin:.5rem 0; }
 .weight-head { font-size:.8rem; color:var(--muted,#667085); text-transform:uppercase; letter-spacing:.04em; margin:0; }
 .weight-head span { text-align:right; }
@@ -599,6 +598,39 @@ option.option-live { color:#166534; background:#ecfdf3; font-weight:700; }
 .like-button.liked { background:#e0245e; border-color:#e0245e; }
 .like-count { font-size:.8rem; font-weight:700; }
 .reel-more { opacity:.7; }
+
+/* The Reels page is exactly one screen: heading, then the feed takes what is left, so the caption and Like
+   button under each video are never below the fold. (Scrolling inside the feed only moves between reels,
+   so anything off screen could not be reached.) dvh is the part of a phone screen actually visible. */
+.app-main:has(.reel-watch) { display:flex; flex-direction:column; height:100vh; height:100dvh; min-height:420px; }
+main.reel-watch { flex:1 1 auto; min-height:0; display:flex; flex-direction:column; padding:.75rem 0; }
+.staff-reels { flex:1 1 auto; min-height:0; display:flex; flex-direction:column; gap:.5rem; }
+.reels-bar { display:flex; justify-content:space-between; align-items:center; gap:.75rem; }
+.reels-bar h1 { margin:0; font-size:1.5rem; line-height:1.2; }
+.reels-bar .muted { display:block; font-size:.8rem; }
+.reels-bar button { flex:none; padding:.45rem .9rem; }
+.reel-window { position:relative; flex:1 1 auto; min-height:0; }
+.reel-window .reel-feed { position:absolute; inset:0; height:auto; }
+.staff-reels .reel { padding:.5rem; }
+.staff-reels .reel-stage { position:relative; }
+.staff-reels .reel-video { position:absolute; inset:0; margin:0 auto; width:100%; max-width:420px; height:100%; object-fit:contain; aspect-ratio:auto; background:transparent; }
+.staff-reel-text p { max-height:3em; overflow-y:auto; }
+@media (max-width:1023px) {
+  /* Between the top bar and the bottom tabs: the shell is the screen, and its padding keeps clear of the tabs. */
+  .shell.has-nav:has(.reel-watch) { display:flex; flex-direction:column; height:100vh; height:100dvh; min-height:480px; }
+  .shell.has-nav:has(.reel-watch) .app-main { flex:1 1 auto; height:auto; min-height:0; }
+  main.reel-watch { width:calc(100% - 1rem); padding:.4rem 0 .5rem; }
+}
+/* A phone on its side is too short to stack them: the caption and Like button sit beside the video. */
+@media (max-height:500px) {
+  .app-main:has(.reel-watch) { min-height:280px; }
+  .shell.has-nav:has(.reel-watch) { min-height:300px; }
+  .reels-bar h1 { font-size:1.1rem; }
+  .reels-bar .muted { display:none; }
+  .staff-reels .reel { flex-direction:row; }
+  .staff-reels .reel-stage { flex:1 1 0; align-self:stretch; width:auto; }
+  .staff-reels .reel-caption { flex:0 1 16rem; align-self:flex-end; }
+}
 .reel-rules { margin:.4rem 0 0; padding-left:1.2rem; display:grid; gap:.4rem; }
 .reel-review-list { display:grid; gap:1rem; }
 .reel-review { display:grid; grid-template-columns:minmax(0,220px) minmax(0,1fr); gap:1rem; padding:1rem 0; border-top:1px solid var(--line); }

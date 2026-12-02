@@ -68,39 +68,47 @@ export function StaffReelFeed({ first, hasMore: firstHasMore, canLike }: { first
     }
   }
 
-  if (!items.length) return <p>No reels have gone live yet. Be the first: choose Upload reels in the menu.</p>;
+  if (!items.length) return <div className="staff-reels">
+    <div className="reels-bar"><h1>Reels</h1></div>
+    <p className="card">No reels have gone live yet. Be the first: choose Upload reels in the menu.</p>
+  </div>;
 
-  return <div className="reels-card">
-    <div className="button-row">
+  return <div className="staff-reels">
+    <div className="reels-bar">
+      <div>
+        <h1>Reels</h1>
+        <span className="muted">Scroll for the next reel.</span>
+      </div>
       <button type="button" className="secondary" onClick={() => setSound((value) => !value)}>{sound ? "Sound on" : "Sound off"}</button>
-      <span className="muted">Scroll for the next reel.</span>
     </div>
-    <div className="reel-feed" ref={feed}>
-      {items.map((item) => <div className="reel" data-reel={item.id} key={item.id}>
-        <div className="reel-stage">
-          <video
-            className="reel-video" src={item.src} playsInline loop muted preload="metadata" controls
-            ref={(node) => { if (node) videos.current.set(item.id, node); else videos.current.delete(item.id); }}
-          />
-        </div>
-        <div className="reel-caption staff-reel-caption">
-          <div className="staff-reel-text">
-            <span className="reel-course">{item.by} · {item.company}</span>
-            <strong>{item.title}</strong>
-            {item.caption && <p>{item.caption}</p>}
+    <div className="reel-window">
+      <div className="reel-feed" ref={feed}>
+        {items.map((item) => <div className="reel" data-reel={item.id} key={item.id}>
+          <div className="reel-stage">
+            <video
+              className="reel-video" src={item.src} playsInline loop muted preload="metadata" controls
+              ref={(node) => { if (node) videos.current.set(item.id, node); else videos.current.delete(item.id); }}
+            />
           </div>
-          <button
-            type="button" className={`like-button${item.liked ? " liked" : ""}`} onClick={() => void like(item)}
-            disabled={!canLike || item.mine} aria-pressed={item.liked}
-            aria-label={item.mine ? `Your reel has ${item.likes} likes` : item.liked ? "Remove your like" : "Like this reel"}
-            title={item.mine ? "You cannot like your own reel" : undefined}
-          >
-            <span aria-hidden="true">{item.liked ? "♥" : "♡"}</span>
-            <span className="like-count">{item.likes}</span>
-          </button>
-        </div>
-      </div>)}
-      {hasMore && <div className="reel reel-more"><p>Loading more reels…</p></div>}
+          <div className="reel-caption staff-reel-caption">
+            <div className="staff-reel-text">
+              <span className="reel-course">{item.by} · {item.company}</span>
+              <strong>{item.title}</strong>
+              {item.caption && <p>{item.caption}</p>}
+            </div>
+            <button
+              type="button" className={`like-button${item.liked ? " liked" : ""}`} onClick={() => void like(item)}
+              disabled={!canLike || item.mine} aria-pressed={item.liked}
+              aria-label={item.mine ? `Your reel has ${item.likes} likes` : item.liked ? "Remove your like" : "Like this reel"}
+              title={item.mine ? "You cannot like your own reel" : undefined}
+            >
+              <span aria-hidden="true">{item.liked ? "♥" : "♡"}</span>
+              <span className="like-count">{item.likes}</span>
+            </button>
+          </div>
+        </div>)}
+        {hasMore && <div className="reel reel-more"><p>Loading more reels…</p></div>}
+      </div>
     </div>
   </div>;
 }
