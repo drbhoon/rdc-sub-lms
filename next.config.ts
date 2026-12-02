@@ -7,7 +7,13 @@ import type { NextConfig } from "next";
 const basePath = process.env.BASE_PATH || "";
 
 const nextConfig: NextConfig = {
-  experimental: { serverActions: { bodySizeLimit: "100mb" } },
+  experimental: {
+    serverActions: { bodySizeLimit: "100mb" },
+    // src/proxy.ts runs on API routes too, and Next.js then passes on only the first 10 MB of a request
+    // body. A reel is sent in one request and may be 40 MB, so allow that plus its form fields
+    // (lib/upload-limits.test.ts holds this to the reel limits). Larger course content is sent in pieces.
+    proxyClientMaxBodySize: "45mb",
+  },
   ...(basePath ? { basePath } : {}),
   env: {
     // Consumed on the client by src/lib/base-path.ts

@@ -39,8 +39,10 @@ export async function POST(request: Request) {
   }
 
   const form = await request.formData().catch(() => null);
-  const file = form?.get("file");
-  if (!form || !(file instanceof File)) return json({ message: "Choose a video file." }, 400);
+  // A body that cannot be read as a form arrived broken or cut short; saying "choose a file" would mislead.
+  if (!form) return json({ message: "The video did not arrive complete. Please try sending it again." }, 400);
+  const file = form.get("file");
+  if (!(file instanceof File)) return json({ message: "Choose a video file." }, 400);
   const title = String(form.get("title") ?? "").trim().slice(0, 120);
   if (title.length < 3) return json({ message: "Give the reel a title of at least 3 letters." }, 400);
   const caption = String(form.get("caption") ?? "").trim().slice(0, 300) || null;
