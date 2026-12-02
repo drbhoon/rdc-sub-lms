@@ -55,7 +55,7 @@ async function loadEnrollment(employeeId: string, courseId: string) {
 type LoadedEnrollment = NonNullable<Awaited<ReturnType<typeof loadEnrollment>>>;
 
 /** Every certificate condition, checked. Both the certificate and its explanation come from this. */
-async function evaluate(enrollment: LoadedEnrollment, employeeId: string, courseId: string) {
+async function evaluate(enrollment: LoadedEnrollment, employeeId: string, courseId: string, options: CertificateOptions = {}) {
   const lessonIds = new Set(
     enrollment.course.contents.flatMap((content) => content.lessons.map((lesson) => lesson.id)),
   );
@@ -87,7 +87,9 @@ async function evaluate(enrollment: LoadedEnrollment, employeeId: string, course
   const grade = (await loadCourseGrades(courseId, [employeeId]))?.byEmployee.get(employeeId)?.grade ?? null;
 
   const eligibility = certificateEligibility({
-    certificateEnabled: enrollment.course.certificateEnabled,
+    // The course's certificate switch only stops learners downloading their own. An administrator
+    // issuing one for a finished learner is not held back by it; every other condition still applies.
+    certificateEnabled: options.ignoreCertificateSwitch ? true : enrollment.course.certificateEnabled,
     totalLessons: lessonIds.size,
     completedLessons,
     courseCompleted: true,
@@ -101,10 +103,15 @@ async function evaluate(enrollment: LoadedEnrollment, employeeId: string, course
   return { eligibility, completedLessons, totalLessons: lessonIds.size };
 }
 
-export async function getCertificateRecord(employeeId: string, courseId: string): Promise<CertificateRecord | null> {
+export type CertificateOptions = {
+  /** Administrator downloads only: issue the certificate even when the course has certificates switched off for learners. */
+  ignoreCertificateSwitch?: boolean;
+};
+
+export async function getCertificateRecord(employeeId: string, courseId: string, options: CertificateOptions = {}): Promise<CertificateRecord | null> {
   const enrollment = await loadEnrollment(employeeId, courseId);
   if (!enrollment?.completedAt || enrollment.course.status !== "PUBLISHED") return null;
-  if (!(await evaluate(enrollment, employeeId, courseId)).eligibility.ready) return null;
+  if (!(await evaluate(enrollment, employeeId, courseId, options)).eligibility.ready) return null;
 
   return {
     certificateId: `${enrollment.courseId.slice(-4)}-${enrollment.id.slice(-6)}`.toUpperCase(),
@@ -120,13 +127,13 @@ export async function getCertificateRecord(employeeId: string, courseId: string)
  * Why a learner has no certificate for a course: every reason, in plain words, for the administrator
  * who tried to download it. Checks the same conditions as getCertificateRecord, but without stopping at the first.
  */
-export async function explainMissingCertificate(employeeId: string, courseId: string): Promise<{ employeeName: string | null; reasons: string[] }> {
+export async function explainMissingCertificate(employeeId: string, courseId: string, options: CertificateOptions = {}): Promise<{ employeeName: string | null; reasons: string[] }> {
   const enrollment = await loadEnrollment(employeeId, courseId);
   if (!enrollment) {
     const employee = await db.employee.findUnique({ where: { id: employeeId }, select: { name: true } });
     return { employeeName: employee?.name ?? null, reasons: certificateBlockers({ enrolled: false, courseStatus: null, completedAt: null, completedLessons: 0, totalLessons: 0, missing: [] }) };
   }
-  const { eligibility, completedLessons, totalLessons } = await evaluate(enrollment, employeeId, courseId);
+  const { eligibility, completedLessons, totalLessons } = await evaluate(enrollment, employeeId, courseId, options);
   return {
     employeeName: enrollment.employee.name,
     reasons: certificateBlockers({ enrolled: true, courseStatus: enrollment.course.status, completedAt: enrollment.completedAt, completedLessons, totalLessons, missing: eligibility.missing }),

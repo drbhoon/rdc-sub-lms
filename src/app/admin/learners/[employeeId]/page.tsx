@@ -46,7 +46,7 @@ export default async function LearnerActivityPage({ params }: { params: Promise<
   // Which finished courses have a certificate to download, by the same rules the learner faces.
   const certificateCourses = new Set<string>();
   for (const enrollment of employee.enrollments) {
-    if (enrollment.completedAt && await getCertificateRecord(employee.id, enrollment.courseId)) certificateCourses.add(enrollment.courseId);
+    if (enrollment.completedAt && await getCertificateRecord(employee.id, enrollment.courseId, { ignoreCertificateSwitch: true })) certificateCourses.add(enrollment.courseId);
   }
   await audit(actor.id, "LEARNER_ACTIVITY_VIEWED", "Employee", employee.id, { employeeCode: employee.employeeCode });
 

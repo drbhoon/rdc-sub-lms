@@ -24,11 +24,14 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
   if (!employeeId) return new Response("Certificate not available", { status: 404 });
 
   const { id } = await context.params;
-  const certificate = await getCertificateRecord(employeeId, id);
+  // The course's "certificate enabled" switch keeps learners from downloading their own; an administrator
+  // is not held back by it, so the certificate can be issued for anyone who has finished the course.
+  const options = { ignoreCertificateSwitch: forOther };
+  const certificate = await getCertificateRecord(employeeId, id, options);
   if (!certificate) {
     if (!forOther) return new Response("Certificate not available", { status: 404 });
     // An administrator is told exactly what is outstanding, not a list of everything that could be.
-    const why = await explainMissingCertificate(employeeId, id);
+    const why = await explainMissingCertificate(employeeId, id, options);
     const heading = `Certificate not available${why.employeeName ? ` for ${why.employeeName}` : ""}:`;
     const text = [heading, "", ...why.reasons.map((reason) => `- ${reason}`)].join("\n");
     return new Response(text, { status: 404, headers: { "Content-Type": "text/plain; charset=utf-8" } });
