@@ -122,8 +122,16 @@ export function AssessmentPlayer({ attemptId, questions, timeLimitSeconds, initi
     return () => window.clearTimeout(timer);
   }, [expired, result, sending, failure, submit]);
 
+  // Submitting is one step with a warning: the old "Review and submit" page only
+  // repeated the count, and Previous already lets the learner go back over answers.
+  function confirmAndSubmit() {
+    const left = questions.length - answeredCount;
+    const unanswered = left > 0 ? `\n\n${left} question${left === 1 ? " is" : "s are"} still unanswered.` : "";
+    if (window.confirm(`Are you sure you want to submit?${unanswered}`)) void submit();
+  }
+
   function recordAnswer(choice: Choice) {
-    if (!question || finished) return;
+    if (!question || finished || sending) return;
     latest.current = { ...latest.current, [question.id]: choice };
     setSelected(latest.current);
     writeDeviceCopy(attemptId, latest.current);
@@ -141,14 +149,14 @@ export function AssessmentPlayer({ attemptId, questions, timeLimitSeconds, initi
     </div>;
   }
 
+  // Only the clock ends the test without the learner pressing Submit.
   if (finished) {
     return <div className="card assessment-result">
-      <h2>{expired ? "Time expired" : "Submit assessment"}</h2>
+      <h2>Time expired</h2>
       <p>You answered {answeredCount} of {questions.length} questions.</p>
-      {failure && <p className="message error-box" role="alert"><strong className="error">Not submitted yet.</strong> {failure}{expired ? " It will keep trying by itself." : ""}</p>}
+      {failure && <p className="message error-box" role="alert"><strong className="error">Not submitted yet.</strong> {failure} It will keep trying by itself.</p>}
       <div className="button-row">
         <button type="button" disabled={sending} onClick={() => void submit()}>{sending ? "Submitting..." : failure ? "Try again" : "Submit final answers"}</button>
-        {!expired && !sending && <button type="button" className="secondary" onClick={() => { setFailure(""); setFinished(false); }}>Back to the questions</button>}
       </div>
     </div>;
   }
@@ -163,6 +171,7 @@ export function AssessmentPlayer({ attemptId, questions, timeLimitSeconds, initi
         <div className="timer-pill"><span style={{ width: `${timerPercent}%` }} />{minutes}:{seconds}</div>
       </div>
       {problem && <p className="message error-box" role="status">{problem}</p>}
+      {failure && <p className="message error-box" role="alert"><strong className="error">Not submitted yet.</strong> {failure} Your answers are kept; press Submit to try again.</p>}
       <h1>{question.questionText}</h1>
       <div className="assessment-options">
         {(["A", "B", "C", "D"] as const).map((option) => <button type="button" className={`option-card ${selected[question.id] === option ? "option-selected" : ""}`} key={option} onClick={() => recordAnswer(option)}>
@@ -170,18 +179,17 @@ export function AssessmentPlayer({ attemptId, questions, timeLimitSeconds, initi
         </button>)}
       </div>
       <div className="assessment-nav">
-        <button type="button" className="secondary" disabled={index === 0} onClick={() => setIndex((current) => Math.max(0, current - 1))}>Previous</button>
+        <button type="button" className="secondary" disabled={index === 0 || sending} onClick={() => setIndex((current) => Math.max(0, current - 1))}>Previous</button>
         {index + 1 < questions.length
           ? <button type="button" onClick={() => setIndex((current) => Math.min(questions.length - 1, current + 1))}>Next</button>
-          : <button type="button" onClick={() => setFinished(true)}>Review and submit</button>}
+          : <button type="button" disabled={sending} onClick={confirmAndSubmit}>{sending ? "Submitting..." : "Submit"}</button>}
       </div>
     </section>
     <aside className="card">
       <h2>Progress</h2>
       <div className="progress"><span style={{ width: `${answeredCount / questions.length * 100}%` }} /></div>
       <p>{answeredCount} of {questions.length} answered.</p>
-      <p className="muted">Your answers are saved as you go. The assessment submits automatically when the overall timer reaches zero.</p>
-      <button type="button" className="secondary" onClick={() => setFinished(true)}>Submit now</button>
+      <p className="muted">Your answers are saved as you go. Submit from the last question; the assessment submits automatically when the overall timer reaches zero.</p>
     </aside>
   </div>;
 }
