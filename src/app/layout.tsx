@@ -30,6 +30,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
       { href: "/admin/reports", label: "Reports" },
       hasRole(user, "SUPER_ADMIN") ? { href: "/admin/employees", label: "Employees" } : { href: "/admin/assign", label: "Assign courses" },
       { href: "/admin/courses", label: "Courses" },
+      { href: "/admin/kaushal", label: "Kaushal results" },
     );
   }
   if (user && hasRole(user, "TEACHER")) navItems.push({ href: "/teacher/courses", label: "Teacher" });

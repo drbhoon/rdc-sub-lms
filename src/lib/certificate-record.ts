@@ -139,3 +139,15 @@ export async function explainMissingCertificate(employeeId: string, courseId: st
     reasons: certificateBlockers({ enrolled: true, courseStatus: enrollment.course.status, completedAt: enrollment.completedAt, completedLessons, totalLessons, missing: eligibility.missing }),
   };
 }
+
+/**
+ * Whether a learner has finished a course's own module: every lesson, every quiz and the weighted course result
+ * (and the feedback forms), which is the certificate's list without the course's certificate switch. The Kaushal
+ * courses use it to open the Kaushal Score Module, so a learner cannot sit the certification before the learning.
+ */
+export async function courseModuleStatus(employeeId: string, courseId: string): Promise<{ ready: boolean; missing: string[] }> {
+  const enrollment = await loadEnrollment(employeeId, courseId);
+  if (!enrollment || enrollment.course.status !== "PUBLISHED") return { ready: false, missing: ["You are not enrolled in this course."] };
+  const { eligibility } = await evaluate(enrollment, employeeId, courseId, { ignoreCertificateSwitch: true });
+  return { ready: eligibility.ready, missing: eligibility.missing };
+}

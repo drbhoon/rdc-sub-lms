@@ -13,6 +13,7 @@ import { audit } from "../src/lib/audit";
 import { courseTextWithOcr } from "../src/lib/course-text";
 import { createDailyJob, scheduledTime } from "../src/lib/daily-schedule";
 import { env } from "../src/lib/env";
+import { runKaushalTick } from "../src/lib/kaushal-attempts";
 import { masterConfigured } from "../src/lib/master";
 import { syncEmployeesFromMaster } from "../src/lib/master-sync";
 import { runCourseReminders } from "../src/lib/reminder-run";
@@ -333,11 +334,25 @@ function startExpiredFinals() {
   return () => { clearTimeout(first); clearInterval(timer); };
 }
 
+/** Kaushal: score Set B answers that were queued (a restart can leave some), and close sittings whose time ran out with no browser left to send them. */
+function startKaushalTick() {
+  const run = async () => {
+    try {
+      const { scored, closed } = await runKaushalTick();
+      if (scored || closed) console.log(`[kaushal] scored ${scored} Set B, closed ${closed} sitting(s) from their saved answers`);
+    } catch (error) { console.error("[kaushal] tick failed:", error instanceof Error ? error.message : error); }
+  };
+  const first = setTimeout(() => void run(), 20_000);
+  const timer = setInterval(() => void run(), 60_000);
+  return () => { clearTimeout(first); clearInterval(timer); };
+}
+
 async function main() {
   console.log("RDC LMS worker started");
   const stopDailyJobs = startDailyJobs();
   const stopReelStars = startReelStarDelivery();
   const stopExpiredFinals = startExpiredFinals();
+  const stopKaushal = startKaushalTick();
   try { await recoverInterruptedJobs(); } catch (error) { console.error("[worker] could not check for interrupted jobs:", error); }
   while (!stopping) {
     // One bad moment (the database restarting, a dropped connection) must not end the loop: the
@@ -362,6 +377,7 @@ async function main() {
   stopDailyJobs();
   stopReelStars();
   stopExpiredFinals();
+  stopKaushal();
   console.log("RDC LMS worker stopped");
 }
 

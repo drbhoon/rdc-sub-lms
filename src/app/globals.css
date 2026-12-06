@@ -739,3 +739,13 @@ table[data-xl] th[data-sort="desc"]::after { content:"\25BC"; color:#1d4ed8; }
 @media print { .xl-panel { display:none !important; } }
 
 .upload-progress { width:100%; height:.8rem; accent-color:var(--blue); }
+
+/* Kaushal certification: the Course Module label, the Set B answer box and its voice controls. */
+.kaushal-page { max-width:860px; }
+.kaushal-part-label { margin:0 0 .6rem; font-size:1.05rem; color:var(--muted, #526073); text-transform:uppercase; letter-spacing:.04em; }
+.kaushal-question { white-space:pre-wrap; }
+.kaushal-answer { min-height:200px; line-height:1.55; }
+.kaushal-interim { font-style:italic; margin:.4rem 0 0; }
+.kaushal-voice { display:flex; flex-wrap:wrap; gap:.6rem; align-items:center; margin-top:.6rem; }
+.kaushal-voice select { width:auto; min-width:11rem; }
+.kaushal-voice button { display:inline-flex; gap:.4rem; align-items:center; }

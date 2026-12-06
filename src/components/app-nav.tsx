@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  BarChart3, BookOpen, ChevronsLeft, ClipboardList, ChevronsRight, Clapperboard, Film, GraduationCap, LayoutDashboard, MoreHorizontal, Presentation, Upload, Users, X, type LucideIcon,
+  Award, BarChart3, BookOpen, ChevronsLeft, ClipboardList, ChevronsRight, Clapperboard, Film, GraduationCap, LayoutDashboard, MoreHorizontal, Presentation, Upload, Users, X, type LucideIcon,
 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
@@ -18,6 +18,7 @@ const ICONS: Record<string, LucideIcon> = {
   "/admin/employees": Users,
   "/admin/assign": ClipboardList,
   "/admin/courses": BookOpen,
+  "/admin/kaushal": Award,
   "/teacher/courses": Presentation,
   "/learn/courses": GraduationCap,
   "/learn/reels": Film,

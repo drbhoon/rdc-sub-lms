@@ -167,6 +167,7 @@ model Employee {
   user               User?
   enrollments        Enrollment[]
   assessmentAttempts AssessmentAttempt[]
+  kaushalAttempts    KaushalAttempt[]
   feedbackResponses  FeedbackResponse[]
   aiInteractions     CourseAiInteraction[]
   emailLogs          CourseEmailLog[]
@@ -242,6 +243,9 @@ model Course {
   passPercentage       Int                       @default(70)
   aiTokenLimit         Int                       @default(50000)
   certificateEnabled   Boolean                   @default(true)
+  /// Set on the three Kaushal courses (kaushal_mm, kaushal_batching, kaushal_tech): a learner who has finished the
+  /// course module and its self assessment then sits the Kaushal Score Module, the certification test. Null elsewhere.
+  kaushalType          String?
   leaderboardEnabled   Boolean                   @default(true)
   requiredVideoPercent Int                       @default(80)
   isActive             Boolean                   @default(true)
@@ -265,6 +269,7 @@ model Course {
   teacherEvaluations   TeacherEvaluation[]
   reels                CourseReel[]
   iltSessions          IltSession[]
+  kaushalAttempts      KaushalAttempt[]
   createdAt            DateTime                  @default(now())
   updatedAt            DateTime                  @updatedAt
 
@@ -410,6 +415,8 @@ model Enrollment {
   /// schedule: they missed the window, or are being given another go after it
   /// closed. It opens nothing once their attempts are used up.
   finalAdminOpened     Boolean             @default(false)
+  /// How many times this learner may sit the Kaushal Score Module of this course. One, unless an admin allows a retest.
+  kaushalAttemptsAllowed Int               @default(1)
   enrolledAt           DateTime            @default(now())
   startedAt            DateTime?
   completedAt          DateTime?
@@ -420,6 +427,7 @@ model Enrollment {
   assessmentAttempts   AssessmentAttempt[]
   scormAttempts        ScormAttempt[]
   iltAttendance        IltAttendance[]
+  kaushalAttempts      KaushalAttempt[]
 
   @@unique([employeeId, courseId])
   @@index([courseId, status])
@@ -1009,4 +1017,80 @@ model IltAttendance {
 
   @@unique([sessionId, enrollmentId])
   @@index([enrollmentId])
+}
+
+
+enum KaushalAttemptStatus {
+  /// Set A (30 MCQs) under way.
+  SET_A
+  /// Set A passed; Set B (10 subjective questions) under way.
+  SET_B
+  /// Closed: Set A below the pass mark, or Set B handed in.
+  SUBMITTED
+}
+
+/// The Set A question bank for one Kaushal certification: what HR uploads as an Excel file.
+/// Each attempt copies the questions it was dealt, so replacing the bank never disturbs a test in progress.
+model KaushalQuestion {
+  id            String   @id @default(cuid())
+  /// kaushal_mm, kaushal_batching or kaushal_tech.
+  type          String
+  srNo          Int
+  question      String
+  optionA       String
+  optionB       String
+  optionC       String
+  optionD       String
+  correctOption String
+  timeSeconds   Int      @default(30)
+  createdAt     DateTime @default(now())
+
+  @@index([type])
+}
+
+/// One person's sitting of a Kaushal certification: Set A, then (if they qualify) Set B, scored by AI.
+/// Results brought over from the EVAL app have no employee or course, only the name and join code.
+model KaushalAttempt {
+  id               String               @id @default(cuid())
+  type             String
+  employeeId       String?
+  courseId         String?
+  enrollmentId     String?
+  attemptNumber    Int                  @default(1)
+  status           KaushalAttemptStatus @default(SET_A)
+  /// Who, as they were at the time: the report must not change when the master record does.
+  candidateName    String
+  employeeCode     String?
+  qualification    String?
+  /// The join code the EVAL app gave this result. Set only on results brought over from there.
+  legacyCode       String?              @unique
+  startedAt        DateTime             @default(now())
+  /// Set A: the questions dealt (with the right answers, never sent to the browser), the answers picked so far, and the marking.
+  setAQuestions    Json?
+  setADraft        Json?
+  setADraftSavedAt DateTime?
+  setAResult       Json?
+  setASubmittedAt  DateTime?
+  /// Set B: the questions dealt, the clock's start, the answers picked up so far, and the answers handed in.
+  setBQuestions    Json?
+  setBStartedAt    DateTime?
+  setBDraft        Json?
+  setBDraftSavedAt DateTime?
+  setBAnswers      Json?
+  submittedAt      DateTime?
+  /// Set B scoring: queued, running, done or failed, with the AI's marking and what went wrong if it failed.
+  evalStatus       String?
+  evalError        String?
+  evalStartedAt    DateTime?
+  evaluatedAt      DateTime?
+  evaluation       Json?
+  employee         Employee?            @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+  course           Course?              @relation(fields: [courseId], references: [id], onDelete: SetNull)
+  enrollment       Enrollment?          @relation(fields: [enrollmentId], references: [id], onDelete: SetNull)
+
+  @@unique([enrollmentId, attemptNumber])
+  @@index([type, startedAt])
+  @@index([employeeId])
+  @@index([status])
+  @@index([evalStatus])
 }

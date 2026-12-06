@@ -61,9 +61,14 @@ function centeredWrappedText(page: PDFPage, text: string, y: number, size: numbe
   return y - Math.max(1, lines.length) * (size + 6);
 }
 
-export async function createCertificatePdf(record: CertificateRecord) {
+/** The wording that changes for a Kaushal skill certificate; everything else on the page is the same. */
+export type CertificateVariant = { heading: string; verb: string; dateLabel: string; note?: string };
+
+const COURSE_CERTIFICATE: CertificateVariant = { heading: "CERTIFICATE OF COMPLETION", verb: "has successfully completed", dateLabel: "Completed on" };
+
+export async function createCertificatePdf(record: CertificateRecord, variant: CertificateVariant = COURSE_CERTIFICATE) {
   const document = await PDFDocument.create();
-  document.setTitle(`Certificate of Completion - ${record.courseTitle}`);
+  document.setTitle(`${variant.heading} - ${record.courseTitle}`);
   document.setAuthor("RDC Concrete (India) Limited");
   document.setCreator("RDC Learning");
   document.setCreationDate(new Date());
@@ -86,15 +91,15 @@ export async function createCertificatePdf(record: CertificateRecord) {
   }
 
   centeredText(page, "RDC CONCRETE (INDIA) LIMITED", 446, 14, font, navy);
-  centeredText(page, "CERTIFICATE OF COMPLETION", 392, 31, font, navy);
+  centeredText(page, variant.heading, 392, variant.heading.length > 26 ? 26 : 31, font, navy);
   centeredText(page, "This certifies that", 349, 14, font, muted);
   centeredWrappedText(page, clean(record.employeeName), 306, 27, font, width - 170, green);
   centeredText(page, clean(`Employee Code: ${record.employeeCode}`), 261, 12, font, muted);
-  centeredText(page, "has successfully completed", 226, 14, font, muted);
+  centeredText(page, variant.verb, 226, 14, font, muted);
   centeredWrappedText(page, clean(record.courseTitle), 183, 23, font, width - 160, navy);
   centeredText(
     page,
-    clean(`Completed on ${formatIstDate(record.completedAt)}`),
+    clean(`${variant.dateLabel} ${formatIstDate(record.completedAt)}${variant.note ? `  ·  ${variant.note}` : ""}`),
     116,
     12,
     font,

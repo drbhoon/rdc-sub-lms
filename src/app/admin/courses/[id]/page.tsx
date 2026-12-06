@@ -5,6 +5,8 @@ import Link from "next/link";
 import { withBase } from "@/lib/base-path";
 import { notFound } from "next/navigation";
 import { UserRole } from "@prisma/client";
+import { setCourseKaushalType } from "@/actions/kaushal";
+import { KAUSHAL_NAME, KAUSHAL_TYPES } from "@/lib/kaushal-rules";
 import { deleteCourse, enrollFromTemplate, setCourseActive, updateCourse, updateCourseTeachers } from "@/actions/courses";
 import { deleteCourseContent, retryContent } from "@/actions/content";
 import { createClassroom, deleteClassroom, updateClassroom } from "@/actions/classrooms";
@@ -241,6 +243,21 @@ export default async function CourseAdminPage({ params }: { params: Promise<{ id
         />
 
         <CourseGradingPanel courseId={course.id} />
+
+        <div className="card">
+          <h2>Kaushal certification</h2>
+          <p className="muted">On a Kaushal course, the lessons and self assessment are the Course Module. Once a learner has finished them, the Kaushal Score Module opens: Set A (30 MCQs), then Set B (10 subjective questions, scored by AI). Passing both issues a Kaushal certificate.</p>
+          <ActionForm action={setCourseKaushalType} submitLabel="Save">
+            <input type="hidden" name="courseId" value={course.id} />
+            <label>This course certifies
+              <select name="kaushalType" defaultValue={course.kaushalType ?? ""}>
+                <option value="">Not a Kaushal course</option>
+                {KAUSHAL_TYPES.map((type) => <option key={type} value={type}>{KAUSHAL_NAME[type]}</option>)}
+              </select>
+            </label>
+          </ActionForm>
+          {course.kaushalType && <p><Link href={`/admin/kaushal?type=${course.kaushalType}`}>Kaushal results and question bank</Link></p>}
+        </div>
 
         <div className="card">
           <h2>Edit course</h2>

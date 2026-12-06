@@ -22,6 +22,8 @@ import { withBase } from "@/lib/base-path";
 import { db } from "@/lib/db";
 import { requireUser } from "@/lib/session";
 import { formatIst } from "@/lib/ist";
+import { kaushalStanding, viewOf } from "@/lib/kaushal-attempts";
+import { KAUSHAL_NAME, VERDICT_LABEL } from "@/lib/kaushal-rules";
 
 function NotAvailable({ email }: { email: string }) {
   return <main className="narrow card">
@@ -203,6 +205,10 @@ export default async function LearnCourse({ params }: { params: Promise<{ id: st
   // The weighted course result, when an admin has set the course's conditions. It also decides the certificate.
   const courseGrade = (await loadCourseGrades(id, [user.employeeId]))?.byEmployee.get(user.employeeId)?.grade ?? null;
 
+  // On a Kaushal course the learning is the "Course Module", and the certification test that follows it is the "Kaushal Score Module".
+  const kaushal = enrollment.course.kaushalType ? await kaushalStanding(user.employeeId, id) : null;
+  const kaushalLatest = kaushal?.attempts.length ? viewOf(kaushal.attempts[kaushal.attempts.length - 1]) : null;
+
   const certificate = certificateEligibility({
     certificateEnabled: enrollment.course.certificateEnabled,
     totalLessons: lessons.length,
@@ -364,6 +370,7 @@ export default async function LearnCourse({ params }: { params: Promise<{ id: st
 
     <div className="learning-shell">
       <section className="learning-main">
+        {kaushal && <h2 className="kaushal-part-label">Course Module</h2>}
         <LessonPlayer lessons={lessons} moduleCount={enrollment.course.contents.length} />
         {reels.length > 0 && <section className="card"><ReelFeed reels={reels} /></section>}
       </section>
@@ -391,6 +398,18 @@ export default async function LearnCourse({ params }: { params: Promise<{ id: st
             </tr>)}
           </tbody></table>
           {!courseGrade.complete && <p className="muted">Still to come: {courseGrade.pending.join(", ")}. They add to this total as you complete them.</p>}
+        </div>}
+
+        {kaushal && <div className="card kaushal-card">
+          <h2>Kaushal Score Module</h2>
+          <p className="muted">{KAUSHAL_NAME[kaushal.type]} certification: Set A (30 MCQs) then Set B (10 scenario questions).</p>
+          {kaushal.locked.length > 0
+            ? <><p className="muted">Opens when the course module is complete. Still to do:</p>
+              <ul className="requirement-list">{kaushal.locked.map((item) => <li key={item}>{item}</li>)}</ul></>
+            : kaushalLatest && <p><span className="badge">{VERDICT_LABEL[kaushalLatest.verdict]}</span>{kaushalLatest.final !== null && <> Final score {kaushalLatest.final}%</>}</p>}
+          {kaushal.locked.length === 0 && <div className="button-row">
+            <Link className="button" href={`/learn/courses/${id}/kaushal`}>{kaushal.inProgress ? "Resume" : kaushal.canStart ? "Open Kaushal Score Module" : "View results"}</Link>
+          </div>}
         </div>}
 
         <div className="card">
