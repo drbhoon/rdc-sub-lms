@@ -76,3 +76,50 @@ export async function fetchMasterEmployees(sources: MasterSource[] = [], options
   const body = (await res.json()) as { employees?: MasterEmployee[] };
   return body.employees ?? [];
 }
+
+// ── Picking people with the master's own filters (the trainee-report builder) ────────────────────────────────────────
+
+async function masterGet(path: string, params?: URLSearchParams) {
+  if (!masterConfigured()) throw new Error("The employee master is not configured (MASTER_API_URL / MASTER_API_KEY).");
+  const query = params?.toString();
+  let response: Response;
+  try {
+    response = await fetch(`${MASTER_API_URL}${path}${query ? `?${query}` : ""}`, { headers: { "x-master-key": MASTER_API_KEY }, signal: AbortSignal.timeout(20_000), cache: "no-store" });
+  } catch (error) {
+    throw new Error(error instanceof Error && error.name === "TimeoutError" ? "The employee master did not respond in time." : `Could not reach the employee master: ${error instanceof Error ? error.message : "network error"}`);
+  }
+  if (response.status === 401) throw new Error("The employee master rejected our key (MASTER_API_KEY).");
+  if (response.status === 404) throw new Error(`The employee master does not offer ${path}: the portal needs updating.`);
+  if (!response.ok) throw new Error(`The employee master returned ${response.status}.`);
+  return response.json() as Promise<Record<string, unknown>>;
+}
+
+/** The filter names the portal's /master page uses, passed straight through. */
+const LIST_FILTERS = ["location", "designation", "company", "cost_centre", "source", "code"];
+const ONE_FILTERS = ["q", "doj_from", "doj_to", "dob_from", "dob_to"];
+
+/** Employees matching the /master filters. `picker` trims each to code, name, designation, location and e-mail. */
+export async function fetchMasterFiltered(filters: URLSearchParams, picker = true): Promise<MasterEmployee[]> {
+  const params = new URLSearchParams();
+  if (picker) params.set("fields", "picker");
+  for (const key of LIST_FILTERS) for (const value of filters.getAll(key)) if (value) params.append(key, value);
+  for (const key of ONE_FILTERS) { const value = filters.get(key); if (value) params.set(key, value); }
+  const data = await masterGet("/api/master/employees", params) as { employees?: MasterEmployee[] };
+  return Array.isArray(data.employees) ? data.employees : [];
+}
+
+/** Full records for exactly these codes, keyed by code. */
+export async function fetchMasterByCodes(codes: string[]): Promise<Map<string, MasterEmployee>> {
+  const unique = [...new Set(codes.filter(Boolean))];
+  if (!unique.length) return new Map();
+  const params = new URLSearchParams();
+  for (const code of unique) params.append("code", code);
+  const rows = await fetchMasterFiltered(params, false);
+  return new Map(rows.map((e) => [e.employee_code, e]));
+}
+
+export async function fetchMasterFilterOptions() {
+  const data = await masterGet("/api/master/filter-options");
+  const list = (value: unknown) => (Array.isArray(value) ? value : []);
+  return { locations: list(data.locations), designations: list(data.designations), companies: list(data.companies), costCentres: list(data.costCentres) };
+}

@@ -31,6 +31,9 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
       hasRole(user, "SUPER_ADMIN") ? { href: "/admin/employees", label: "Employees" } : { href: "/admin/assign", label: "Assign courses" },
       { href: "/admin/courses", label: "Courses" },
       { href: "/admin/kaushal", label: "Kaushal results" },
+      // The monthly trainee reports, as sub-items of Assessments. More assessments will join them here.
+      { href: "/admin/assessments/ops", label: "Operational Trainee Report", heading: "Assessments" },
+      { href: "/admin/assessments/sales", label: "Sales Trainee Report" },
     );
   }
   if (user && hasRole(user, "TEACHER")) navItems.push({ href: "/teacher/courses", label: "Teacher" });

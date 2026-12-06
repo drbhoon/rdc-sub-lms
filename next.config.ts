@@ -7,6 +7,9 @@ import type { NextConfig } from "next";
 const basePath = process.env.BASE_PATH || "";
 
 const nextConfig: NextConfig = {
+  // pdf-parse drives pdf.js, which loads its worker file by path at run time; bundled, that file goes missing and every
+  // PDF text read fails. Left out of the bundle, it loads from node_modules as it does everywhere else.
+  serverExternalPackages: ["pdf-parse", "pdfjs-dist"],
   experimental: {
     serverActions: { bodySizeLimit: "100mb" },
     // src/proxy.ts runs on API routes too, and Next.js then passes on only the first 10 MB of a request

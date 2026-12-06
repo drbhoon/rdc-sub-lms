@@ -393,41 +393,41 @@ model Lesson {
 }
 
 model Enrollment {
-  id                   String              @id @default(cuid())
-  employeeId           String
-  courseId             String
-  status               EnrollmentStatus    @default(NOT_STARTED)
+  id                     String              @id @default(cuid())
+  employeeId             String
+  courseId               String
+  status                 EnrollmentStatus    @default(NOT_STARTED)
   /// Which classroom this learner sits in for this course. Null means
   /// unassigned — every enrolment made before classrooms existed is null and
   /// stays that way until someone places them, which is deliberate: nobody is
   /// silently moved into a room they were never put in.
-  classroomId          String?
+  classroomId            String?
   /// A teacher's own enrolment on a course they teach, so they can see it as a
   /// learner does. It is a way of looking, not a learner: it is left out of
   /// learner counts, rosters, toppers, reports, results and reminders. An
   /// ordinary enrolment (an admin put them on the roster as a learner) stays
   /// false, so a teacher who really is taking the course is counted.
-  isTeacherPreview     Boolean             @default(false)
+  isTeacherPreview       Boolean             @default(false)
   /// How many times this learner may sit the course's FINAL assessment. One,
   /// unless an admin has allowed another (see allowFinalAttempt).
-  finalAttemptsAllowed Int                 @default(1)
+  finalAttemptsAllowed   Int                 @default(1)
   /// An admin has let this learner sit the final outside their classroom's
   /// schedule: they missed the window, or are being given another go after it
   /// closed. It opens nothing once their attempts are used up.
-  finalAdminOpened     Boolean             @default(false)
+  finalAdminOpened       Boolean             @default(false)
   /// How many times this learner may sit the Kaushal Score Module of this course. One, unless an admin allows a retest.
-  kaushalAttemptsAllowed Int               @default(1)
-  enrolledAt           DateTime            @default(now())
-  startedAt            DateTime?
-  completedAt          DateTime?
-  employee             Employee            @relation(fields: [employeeId], references: [id], onDelete: Cascade)
-  course               Course              @relation(fields: [courseId], references: [id], onDelete: Cascade)
-  classroom            Classroom?          @relation(fields: [classroomId], references: [id], onDelete: SetNull)
-  progress             LessonProgress[]
-  assessmentAttempts   AssessmentAttempt[]
-  scormAttempts        ScormAttempt[]
-  iltAttendance        IltAttendance[]
-  kaushalAttempts      KaushalAttempt[]
+  kaushalAttemptsAllowed Int                 @default(1)
+  enrolledAt             DateTime            @default(now())
+  startedAt              DateTime?
+  completedAt            DateTime?
+  employee               Employee            @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  course                 Course              @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  classroom              Classroom?          @relation(fields: [classroomId], references: [id], onDelete: SetNull)
+  progress               LessonProgress[]
+  assessmentAttempts     AssessmentAttempt[]
+  scormAttempts          ScormAttempt[]
+  iltAttendance          IltAttendance[]
+  kaushalAttempts        KaushalAttempt[]
 
   @@unique([employeeId, courseId])
   @@index([courseId, status])
@@ -862,7 +862,7 @@ enum StaffReelStatus {
 /// rating first, newer first among equals. Removing one deletes the file (storedKey goes null) but keeps
 /// the row, so the month's count of five, the likes and the report stay true.
 model StaffReel {
-  id               String          @id @default(cuid())
+  id               String           @id @default(cuid())
   employeeId       String
   title            String
   caption          String?
@@ -871,7 +871,7 @@ model StaffReel {
   durationSeconds  Float
   /// The India calendar month it was sent in, "2026-12": the month it counts against.
   uploadMonth      String
-  status           StaffReelStatus @default(PENDING)
+  status           StaffReelStatus  @default(PENDING)
   /// 1-10, set by an administrator. Never shown to the uploader.
   rating           Int?
   rejectionReason  String?
@@ -880,12 +880,12 @@ model StaffReel {
   approvedAt       DateTime?
   removedAt        DateTime?
   removedByUserId  String?
-  likeCount        Int             @default(0)
-  employee         Employee        @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  likeCount        Int              @default(0)
+  employee         Employee         @relation(fields: [employeeId], references: [id], onDelete: Cascade)
   likes            StaffReelLike[]
   grants           StaffReelGrant[]
-  createdAt        DateTime        @default(now())
-  updatedAt        DateTime        @updatedAt
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
 
   @@index([status, rating, approvedAt])
   @@index([employeeId, uploadMonth])
@@ -1019,7 +1019,6 @@ model IltAttendance {
   @@index([enrollmentId])
 }
 
-
 enum KaushalAttemptStatus {
   /// Set A (30 MCQs) under way.
   SET_A
@@ -1093,4 +1092,120 @@ model KaushalAttempt {
   @@index([employeeId])
   @@index([status])
   @@index([evalStatus])
+}
+
+/// One monthly trainee-report cycle for a track (Operations or Sales): HR launches it, trainees upload through their own
+/// link until submitBy, the AI evaluates, supervisors rate until reviewBy, and HR sends the results.
+/// status: collecting, then evaluating, then reviewing.
+model ReportCycle {
+  id                    String             @id @default(cuid())
+  /// "ops" or "sales".
+  track                 String
+  periodLabel           String
+  submitBy              DateTime
+  reviewBy              DateTime
+  status                String             @default("collecting")
+  createdBy             String?
+  createdAt             DateTime           @default(now())
+  evalStartedAt         DateTime?
+  /// Stamped as the evaluation proceeds. The worker takes over a cycle only when this has gone quiet (the app restarted).
+  evalHeartbeatAt       DateTime?
+  evaluatedAt           DateTime?
+  traineesRemindedAt    DateTime?
+  supervisorsRemindedAt DateTime?
+  /// The id this cycle had in the EVAL app, for cycles brought over from it.
+  legacyId              Int?               @unique
+  assignments           ReportAssignment[]
+  supervisors           ReportSupervisor[]
+
+  @@index([track, createdAt])
+  @@index([status])
+}
+
+/// One trainee in a cycle: their upload, the AI evaluation, the copy/repeat flags, the supervisor's rating, and what was e-mailed when.
+/// Every report ever submitted stays here: it is what the "repeats an earlier report" check reads.
+model ReportAssignment {
+  id                 String                   @id @default(cuid())
+  cycleId            String
+  /// The trainee's own upload link; knowing it is the only key.
+  token              String                   @unique
+  traineeCode        String
+  traineeName        String
+  traineeEmail       String
+  traineeLocation    String?
+  traineeDesignation String?
+  personId           String?
+  supervisorCode     String
+  supervisorName     String
+  supervisorEmail    String
+  hrSpocCode         String?
+  hrSpocName         String?
+  hrSpocEmail        String?
+  reopenUntil        DateTime?
+  invitedAt          DateTime?
+  inviteError        String?
+  fileName           String?
+  fileMime           String?
+  fileSize           Int?
+  fileData           Bytes?
+  submittedAt        DateTime?
+  /// "trainee", or "hr:<who>" when HR uploaded on their behalf.
+  submittedBy        String?
+  reportText         String?
+  /// digital, ocr or none.
+  textSource         String?
+  /// pending, running, done or failed.
+  evalStatus         String                   @default("pending")
+  evalError          String?
+  evalStartedAt      DateTime?
+  evaluatedAt        DateTime?
+  aiResult           Json?
+  aiPercent          Float?
+  aiPoints           Float?
+  flags              Json                     @default("[]")
+  flagsCheckedAt     DateTime?
+  supervisorRating   Int?
+  supervisorComments String?
+  reviewedAt         DateTime?
+  resultsSentAt      DateTime?
+  resultsError       String?
+  createdAt          DateTime                 @default(now())
+  cycle              ReportCycle              @relation(fields: [cycleId], references: [id], onDelete: Cascade)
+  judgedAsSubject    ReportOverlapJudgement[] @relation("judgedSubject")
+  judgedAsOther      ReportOverlapJudgement[] @relation("judgedOther")
+
+  @@unique([cycleId, traineeCode])
+  @@index([traineeCode])
+  @@index([cycleId, supervisorCode])
+}
+
+/// One supervisor in a cycle: the single link that lists all of that supervisor's trainees.
+model ReportSupervisor {
+  id              String      @id @default(cuid())
+  cycleId         String
+  supervisorCode  String
+  supervisorName  String
+  supervisorEmail String
+  token           String      @unique
+  notifiedAt      DateTime?
+  notifyError     String?
+  remindedAt      DateTime?
+  cycle           ReportCycle @relation(fields: [cycleId], references: [id], onDelete: Cascade)
+
+  @@unique([cycleId, supervisorCode])
+}
+
+/// The AI's verdict on one overlap the detector found, kept so a re-check never pays for the same question twice and a flag never changes its explanation.
+model ReportOverlapJudgement {
+  subjectId   String
+  otherId     String
+  fingerprint String
+  verdict     String
+  explanation String?
+  judgedAt    DateTime         @default(now())
+  subject     ReportAssignment @relation("judgedSubject", fields: [subjectId], references: [id], onDelete: Cascade)
+  other       ReportAssignment @relation("judgedOther", fields: [otherId], references: [id], onDelete: Cascade)
+
+  @@id([subjectId, otherId])
+  @@index([otherId])
 }

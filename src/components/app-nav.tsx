@@ -1,16 +1,17 @@
 "use client";
 
 import {
-  Award, BarChart3, BookOpen, ChevronsLeft, ClipboardList, ChevronsRight, Clapperboard, Film, GraduationCap, LayoutDashboard, MoreHorizontal, Presentation, Upload, Users, X, type LucideIcon,
+  Award, BarChart3, BookOpen, ChevronsLeft, ClipboardCheck, ClipboardList, ChevronsRight, Clapperboard, Film, GraduationCap, LayoutDashboard, MoreHorizontal, Presentation, Upload, Users, X, type LucideIcon,
 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { withBase } from "@/lib/base-path";
 
 /** `groupStart` draws a thin rule above the item, so a run of related items reads as one group. */
-export type NavItem = { href: string; label: string; groupStart?: boolean };
+/** `heading` puts a small title above the item: the first of a run of sub-items (Assessments → the reports). */
+export type NavItem = { href: string; label: string; groupStart?: boolean; heading?: string };
 
 const ICONS: Record<string, LucideIcon> = {
   "/admin": LayoutDashboard,
@@ -19,6 +20,8 @@ const ICONS: Record<string, LucideIcon> = {
   "/admin/assign": ClipboardList,
   "/admin/courses": BookOpen,
   "/admin/kaushal": Award,
+  "/admin/assessments/ops": ClipboardCheck,
+  "/admin/assessments/sales": ClipboardCheck,
   "/teacher/courses": Presentation,
   "/learn/courses": GraduationCap,
   "/learn/reels": Film,
@@ -100,9 +103,12 @@ export function AppNav({ items, name, email, signOut }: { items: NavItem[]; name
         {items.map((item) => {
           const Icon = iconFor(item.href);
           const active = isActive(item.href);
-          return <Link key={item.href} href={item.href} className={[active ? "active" : "", item.groupStart ? "group-start" : ""].filter(Boolean).join(" ") || undefined} aria-current={active ? "page" : undefined}>
-            <Icon size={20} aria-hidden="true" /><span className="nav-label">{item.label}</span>
-          </Link>;
+          return <Fragment key={item.href}>
+            {item.heading && <span className="nav-heading">{item.heading}</span>}
+            <Link href={item.href} className={[active ? "active" : "", item.groupStart ? "group-start" : ""].filter(Boolean).join(" ") || undefined} aria-current={active ? "page" : undefined}>
+              <Icon size={20} aria-hidden="true" /><span className="nav-label">{item.label}</span>
+            </Link>
+          </Fragment>;
         })}
       </nav>
       <div className="side-user">
@@ -137,7 +143,10 @@ export function AppNav({ items, name, email, signOut }: { items: NavItem[]; name
         {more.length > 0 && <nav className="sheet-links">
           {more.map((item) => {
             const Icon = iconFor(item.href);
-            return <Link key={item.href} href={item.href} className={isActive(item.href) ? "active" : undefined}><Icon size={20} aria-hidden="true" />{item.label}</Link>;
+            return <Fragment key={item.href}>
+              {item.heading && <span className="sheet-heading">{item.heading}</span>}
+              <Link href={item.href} className={isActive(item.href) ? "active" : undefined}><Icon size={20} aria-hidden="true" />{item.label}</Link>
+            </Fragment>;
           })}
         </nav>}
         <div className="sheet-signout">{signOut}</div>

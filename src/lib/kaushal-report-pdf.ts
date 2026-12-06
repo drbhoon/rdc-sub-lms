@@ -1,7 +1,8 @@
 import fontkit from "@pdf-lib/fontkit";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
+import { PDFDocument, rgb, type PDFFont, type PDFPage } from "pdf-lib";
+import { drawable, embedFont, wrap } from "@/lib/pdf-text";
 import type { SetAMarked } from "@/lib/kaushal-attempts";
 import { KAUSHAL_NAME, SET_A, SET_B, VERDICT_LABEL, summarize, type KaushalType, type Verdict } from "@/lib/kaushal-rules";
 import type { SetBEvaluation } from "@/lib/kaushal-ai";
@@ -30,39 +31,6 @@ const MUTED = rgb(0.4, 0.4, 0.4);
 const LINE = rgb(0.87, 0.87, 0.87);
 const HEAD_FILL = rgb(0.95, 0.96, 0.98);
 const VERDICT_COLOR: Partial<Record<Verdict, ReturnType<typeof rgb>>> = { pass: GREEN, fail: RED, not_qualified: AMBER };
-
-async function embedFont(document: PDFDocument, bold: boolean) {
-  const candidates = process.platform === "win32"
-    ? [bold ? "C:\\Windows\\Fonts\\arialbd.ttf" : "C:\\Windows\\Fonts\\arial.ttf"]
-    : bold
-      ? ["/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "/usr/share/fonts/truetype/liberation2/LiberationSans-Bold.ttf"]
-      : ["/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf"];
-  for (const candidate of candidates) {
-    try { return await document.embedFont(await readFile(/* turbopackIgnore: true */ candidate), { subset: true }); } catch { /* try the next */ }
-  }
-  return document.embedFont(bold ? StandardFonts.HelveticaBold : StandardFonts.Helvetica);
-}
-
-/** Keeps only what the font can draw: scripts it has no letters for (an answer spoken in Hindi) become "?" instead of failing the whole PDF. */
-const characterSets = new WeakMap<PDFFont, Set<number>>();
-function drawable(font: PDFFont, text: string) {
-  let known = characterSets.get(font);
-  if (!known) { known = new Set(font.getCharacterSet()); characterSets.set(font, known); }
-  return Array.from(text.replace(/\r/g, "").replace(/\t/g, "  ")).map((char) => (char === "\n" || known.has(char.codePointAt(0)!) ? char : "?")).join("");
-}
-
-function wrap(font: PDFFont, text: string, size: number, width: number) {
-  const lines: string[] = [];
-  for (const paragraph of text.split("\n")) {
-    let current = "";
-    for (const word of paragraph.split(/\s+/).filter(Boolean)) {
-      const next = current ? `${current} ${word}` : word;
-      if (current && font.widthOfTextAtSize(next, size) > width) { lines.push(current); current = word; } else current = next;
-    }
-    lines.push(current);
-  }
-  return lines;
-}
 
 /** One report per attempt: the same file whether HR opens it from the row or takes the lot as a ZIP. */
 export async function createKaushalReportPdf(input: ReportInput): Promise<Uint8Array> {

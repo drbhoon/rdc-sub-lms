@@ -14,6 +14,7 @@ import { courseTextWithOcr } from "../src/lib/course-text";
 import { createDailyJob, scheduledTime } from "../src/lib/daily-schedule";
 import { env } from "../src/lib/env";
 import { runKaushalTick } from "../src/lib/kaushal-attempts";
+import { runReportTick } from "../src/lib/trainee-report-engine";
 import { masterConfigured } from "../src/lib/master";
 import { syncEmployeesFromMaster } from "../src/lib/master-sync";
 import { runCourseReminders } from "../src/lib/reminder-run";
@@ -334,6 +335,24 @@ function startExpiredFinals() {
   return () => { clearTimeout(first); clearInterval(timer); };
 }
 
+/**
+ * Monthly trainee reports: evaluate a cycle once its last date has passed, score late uploads, and send the reminders that go out two days before a date.
+ * The web app does the same work when HR presses a button; a cycle or report is claimed in the database, so the two never do it twice.
+ */
+function startReportTick() {
+  const run = async () => {
+    try {
+      const done = await runReportTick();
+      if (done.evaluated || done.late || done.traineeReminders || done.supervisorReminders) {
+        console.log(`[trainee-reports] cycles evaluated ${done.evaluated}, late reports ${done.late}, trainee reminders ${done.traineeReminders}, supervisor reminders ${done.supervisorReminders}`);
+      }
+    } catch (error) { console.error("[trainee-reports] tick failed:", error instanceof Error ? error.message : error); }
+  };
+  const first = setTimeout(() => void run(), 30_000);
+  const timer = setInterval(() => void run(), 60_000);
+  return () => { clearTimeout(first); clearInterval(timer); };
+}
+
 /** Kaushal: score Set B answers that were queued (a restart can leave some), and close sittings whose time ran out with no browser left to send them. */
 function startKaushalTick() {
   const run = async () => {
@@ -353,6 +372,7 @@ async function main() {
   const stopReelStars = startReelStarDelivery();
   const stopExpiredFinals = startExpiredFinals();
   const stopKaushal = startKaushalTick();
+  const stopReports = startReportTick();
   try { await recoverInterruptedJobs(); } catch (error) { console.error("[worker] could not check for interrupted jobs:", error); }
   while (!stopping) {
     // One bad moment (the database restarting, a dropped connection) must not end the loop: the
@@ -378,6 +398,7 @@ async function main() {
   stopReelStars();
   stopExpiredFinals();
   stopKaushal();
+  stopReports();
   console.log("RDC LMS worker stopped");
 }
 
