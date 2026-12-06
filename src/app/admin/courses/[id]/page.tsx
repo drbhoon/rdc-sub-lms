@@ -1,12 +1,13 @@
 import { YoutubeAddForm } from "@/components/youtube-add-form";
-import { BookOpen } from "lucide-react";
+import { BookOpen, FileText, GraduationCap, Award, Users, School, Settings } from "lucide-react";
 import { AdminHero } from "@/components/admin-ui";
+import { CourseHubTiles, type HubTile } from "@/components/course-hub-tiles";
 import Link from "next/link";
 import { withBase } from "@/lib/base-path";
 import { notFound } from "next/navigation";
 import { UserRole } from "@prisma/client";
 import { setCourseKaushalType } from "@/actions/kaushal";
-import { KAUSHAL_NAME, KAUSHAL_TYPES } from "@/lib/kaushal-rules";
+import { KAUSHAL_NAME, KAUSHAL_TYPES, SET_A, SET_B } from "@/lib/kaushal-rules";
 import { deleteCourse, enrollFromTemplate, setCourseActive, updateCourse, updateCourseTeachers } from "@/actions/courses";
 import { deleteCourseContent, retryContent } from "@/actions/content";
 import { createClassroom, deleteClassroom, updateClassroom } from "@/actions/classrooms";
@@ -33,10 +34,15 @@ import { requireRole } from "@/lib/session";
 import { eligibleTeacherWhere } from "@/lib/teacher-eligibility";
 import { learnersOnly, notTeacherAttempt } from "@/lib/teacher-preview";
 
-export default async function CourseAdminPage({ params }: { params: Promise<{ id: string }> }) {
+const VIEWS = ["content", "assessments", "kaushal", "learners", "classrooms", "settings"] as const;
+type View = (typeof VIEWS)[number];
+
+export default async function CourseAdminPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ view?: string }> }) {
   const viewer = await requireRole(UserRole.ADMIN);
   const isSuperAdmin = viewer.roles.some((grant) => grant.role === UserRole.SUPER_ADMIN);
   const { id } = await params;
+  const requested = (await searchParams).view;
+  const view: View = (VIEWS as readonly string[]).includes(requested ?? "") ? (requested as View) : "content";
   const course = await db.course.findUnique({
     where: { id },
     include: {
@@ -172,17 +178,35 @@ export default async function CourseAdminPage({ params }: { params: Promise<{ id
     completionSecondsOverride: entry.totalSeconds,
   })), 5);
 
+  const kaushalStats = course.kaushalType
+    ? await Promise.all([
+      db.kaushalAttempt.count({ where: { courseId: course.id } }),
+      db.kaushalAttempt.count({ where: { courseId: course.id, status: "SUBMITTED" } }),
+      db.kaushalQuestion.count({ where: { type: course.kaushalType } }),
+    ]).then(([attempts, finished, bank]) => ({ attempts, finished, bank }))
+    : null;
+
+  const liveQuizzes = course.assessments.filter((assessment) => assessment.status === "ACTIVE").length;
+  const tiles: HubTile[] = [
+    { key: "content", label: "Content", tag: "Module 1", icon: FileText, stat: `${moduleContents.length} module${moduleContents.length === 1 ? "" : "s"}` },
+    { key: "assessments", label: "Assessments", tag: "Module 1", icon: GraduationCap, stat: `${liveQuizzes} live quiz${liveQuizzes === 1 ? "" : "zes"}` },
+    { key: "kaushal", label: "Kaushal Score", tag: "Module 2", icon: Award, stat: course.kaushalType ? KAUSHAL_NAME[course.kaushalType as keyof typeof KAUSHAL_NAME] : "Not enabled · set up", dim: !course.kaushalType },
+    { key: "learners", label: "Learners", icon: Users, stat: `${course.enrollments.length} enrolled` },
+    { key: "classrooms", label: "Classrooms", icon: School, stat: `${course.classrooms.length} classroom${course.classrooms.length === 1 ? "" : "s"} · ${selectedTeacherIds.size} teacher${selectedTeacherIds.size === 1 ? "" : "s"}` },
+    { key: "settings", label: "Settings", icon: Settings, stat: `${course.status.replaceAll("_", " ").toLowerCase()} · ${course.isActive ? "active" : "inactive"}` },
+  ];
+
   return <main className="container">
     <AdminHero icon={BookOpen} title={course.title} subtitle={course.description}>
       <div className="hero-meta">
         <span className="status-pill">{course.status.replaceAll("_", " ")}</span>
         <span className="status-pill">{course.isActive ? "Active" : "Inactive"}</span>
-        <Link className="button hero-button" href={`/admin/courses/${course.id}/learners`}>{course.enrollments.length} enrolled learner{course.enrollments.length === 1 ? "" : "s"} - view and remove</Link>
       </div>
     </AdminHero>
 
-    <div className="two-col">
-      <section className="form">
+    <CourseHubTiles basePath={`/admin/courses/${course.id}`} current={view} tiles={tiles} />
+
+    {view === "content" && <section className="form">
         {course.kind === "ILT" && <IltPanel courseId={course.id} />}
         <div className="card">
           <h2>Content</h2>
@@ -229,6 +253,9 @@ export default async function CourseAdminPage({ params }: { params: Promise<{ id
         </div>
 
         <ReelsPanel courseId={course.id} />
+    </section>}
+
+    {view === "assessments" && <section className="form">
         <ModuleActivities
           courseId={course.id}
           passPercentage={course.passPercentage}
@@ -243,11 +270,20 @@ export default async function CourseAdminPage({ params }: { params: Promise<{ id
         />
 
         <CourseGradingPanel courseId={course.id} />
+    </section>}
 
+    {view === "kaushal" && <section className="form">
         <div className="card">
-          <h2>Kaushal certification</h2>
-          <p className="muted">On a Kaushal course, the lessons and self assessment are the Course Module. Once a learner has finished them, the Kaushal Score Module opens: Set A (30 MCQs), then Set B (10 subjective questions, scored by AI). Passing both issues a Kaushal certificate.</p>
-          <ActionForm action={setCourseKaushalType} submitLabel="Save">
+          <h2>Module 2 · Kaushal Score Module</h2>
+          <p className="muted">On a Kaushal course, the lessons and self assessment are Module 1, the Course Module. Once a learner has finished them, Module 2 opens: the certification test.</p>
+          <ol className="kaushal-steps">
+            <li>Learner finishes the Course Module: lessons, self assessment and feedback.</li>
+            <li>Set A: {SET_A.questions} multiple-choice questions. Pass mark {SET_A.passPercent}%.</li>
+            <li>Set B: {SET_B.questions} subjective questions, scored by AI. Pass mark {SET_B.passPercent}%.</li>
+            <li>Passing both issues the Kaushal certificate.</li>
+          </ol>
+          {!course.kaushalType && /kaushal/i.test(course.title) && <p className="error">This looks like a Kaushal course, but it is not set up as one, so learners do not see Module 2. Choose its certification below and save.</p>}
+          <ActionForm key={course.kaushalType ?? "none"} action={setCourseKaushalType} submitLabel="Save">
             <input type="hidden" name="courseId" value={course.id} />
             <label>This course certifies
               <select name="kaushalType" defaultValue={course.kaushalType ?? ""}>
@@ -256,35 +292,76 @@ export default async function CourseAdminPage({ params }: { params: Promise<{ id
               </select>
             </label>
           </ActionForm>
-          {course.kaushalType && <p><Link href={`/admin/kaushal?type=${course.kaushalType}`}>Kaushal results and question bank</Link></p>}
-        </div>
-
-        <div className="card">
-          <h2>Edit course</h2>
-          <ActionForm action={updateCourse} submitLabel="Save course changes">
-            <input type="hidden" name="courseId" value={course.id} />
-            <label>Course title<input name="title" required defaultValue={course.title} /></label>
-            <label>Category<input name="category" required defaultValue={course.category} /></label>
-            <label>Description<textarea name="description" required defaultValue={course.description} /></label>
-            <div className="form-row">
-              <label>Duration (minutes)<input name="durationMinutes" type="number" min="1" defaultValue={course.durationMinutes} /></label>
-              <label>Pass percentage<input name="passPercentage" type="number" min="1" max="100" defaultValue={course.passPercentage} /></label>
+          {course.kaushalType && kaushalStats && <>
+            <hr />
+            <div className="kaushal-facts">
+              <span><strong>{kaushalStats.attempts}</strong>attempt{kaushalStats.attempts === 1 ? "" : "s"}</span>
+              <span><strong>{kaushalStats.finished}</strong>finished</span>
+              <span><strong>{kaushalStats.bank}</strong>Set A questions in the bank</span>
             </div>
-            <label>AI token allowance<input name="aiTokenLimit" type="number" min="0" defaultValue={course.aiTokenLimit} /></label>
-            <fieldset>
-              <legend>Applicable companies</legend>
-              {companies.map((company) => <label className="checkbox" key={company.id}>
-                <input type="checkbox" name="companyIds" value={company.id} defaultChecked={selectedCompanyIds.has(company.id)} />{company.name}
-              </label>)}
-            </fieldset>
-            <label className="checkbox"><input type="checkbox" name="certificateEnabled" defaultChecked={course.certificateEnabled} />Certificate enabled</label>
-            <label className="checkbox"><input type="checkbox" name="leaderboardEnabled" defaultChecked={course.leaderboardEnabled} />Leaderboard enabled</label>
-          </ActionForm>
+            {kaushalStats.bank === 0 && <p className="error">The Set A question bank is empty, so learners cannot start. Upload it on the Kaushal results page.</p>}
+            <p><Link className="button secondary" href={`/admin/kaushal?type=${course.kaushalType}`}>Kaushal results and question bank</Link></p>
+          </>}
         </div>
-      </section>
+    </section>}
 
-      <aside className="form">
-        {/* A course can have dozens of classrooms, so the whole card folds under its heading. */}
+    {view === "learners" && <>
+      <div className="two-col">
+        <section className="form">
+        <div className="card">
+          <h2>Enroll employees</h2>
+          {course.status !== "PUBLISHED" ? <p>Publish this course before enrolling learners.</p> : !course.isActive ? <p>Reactivate this course before enrolling new learners.</p> : <>
+            {employees.length ? <CourseEnrollmentPicker
+              courseId={course.id}
+              employees={employees.map((employee) => ({
+                id: employee.id,
+                name: employee.name,
+                employeeCode: employee.employeeCode,
+                email: employee.email,
+                companyName: employee.company.name,
+                isAdminLearner: employee.user?.roles.some((role) => role.role === UserRole.SUPER_ADMIN) ?? false,
+              }))}
+            /> : <p>All existing employees are enrolled.</p>}
+
+            <hr />
+            <h3>Or upload a roster</h3>
+            <p className="muted">
+              For a full class list at once. Matches existing employees by e-mail;
+              an e-mail nobody has seen — an intern, for example — is registered
+              as a new learner and enrolled in the same step.{" "}
+              <a href={withBase("/api/templates/enrollment")}>Download the template</a>.
+            </p>
+            <ActionForm action={enrollFromTemplate} submitLabel="Upload and enroll">
+              <input type="hidden" name="courseId" value={course.id} />
+              <label>Roster CSV or Excel<input type="file" name="file" accept=".csv,.xlsx,.xls" required /></label>
+            </ActionForm>
+          </>}
+        </div>
+        </section>
+        <aside className="form">
+          <div className="card"><p><Link className="button secondary" href={`/admin/courses/${course.id}/learners`}>{course.enrollments.length} enrolled learner{course.enrollments.length === 1 ? "" : "s"} - view and remove</Link></p></div>
+        {course.leaderboardEnabled && <div className="card">
+          <h2>Toppers</h2>
+          <p className="muted">{assessmentLeaderboard.length ? "Formula: assessment score 70% + assessment speed 30%. Assessment score is averaged across every quiz-eligible module attempted." : "Formula: progress score 70% + speed score 30%."}</p>
+          <ol className="leaderboard-list">
+            {(assessmentLeaderboard.length ? assessmentLeaderboard : progressLeaderboard).map((row) => <li key={row.enrollmentId}>
+              <strong>{row.employeeName}</strong>
+              <span>{row.rankScore}% - {formatDuration(row.completionSeconds)}</span>
+            </li>)}
+          </ol>
+          {!(assessmentLeaderboard.length ? assessmentLeaderboard : progressLeaderboard).length && <p>No learner progress yet.</p>}
+        </div>}
+        {isSuperAdmin && <div className="card">
+          <h2>Learner Q&amp;A History (AI &amp; Teacher)</h2>
+          <LearnerQaHistory courseId={course.id} aiLearners={aiLearners} teacherLearners={teacherLearners} />
+        </div>}
+        </aside>
+      </div>
+    </>}
+
+    {view === "classrooms" && <>
+      <div className="two-col">
+        <section className="form">
         <CollapsibleCard title="Classrooms" summary={`${course.classrooms.length} classroom${course.classrooms.length === 1 ? "" : "s"}`}>
           <p className="muted">A classroom groups learners under one teacher. Assessments, feedback and the leaderboard stay course-wide; a classroom decides who a teacher sees.</p>
           <ActionForm action={createClassroom} submitLabel="Create classroom">
@@ -340,6 +417,47 @@ export default async function CourseAdminPage({ params }: { params: Promise<{ id
           </p>
           <ClassroomUploadForm courseId={course.id} />
         </CollapsibleCard>
+        </section>
+        <aside className="form">
+        <CollapsibleCard title="Assign Teachers – Click for entire list" summary={`${selectedTeacherIds.size} assigned`}>
+          <ActionForm action={updateCourseTeachers} submitLabel="Save teacher assignment">
+            <input type="hidden" name="courseId" value={course.id} />
+            {teachers.length ? teachers.map((teacher) => <label className="checkbox" key={teacher.id}>
+              <input type="checkbox" name="teacherIds" value={teacher.id} defaultChecked={selectedTeacherIds.has(teacher.id)} />{teacher.employee?.name ?? teacher.email}
+            </label>) : <p className="muted">No active teachers are available. Grant teacher role from Employees first.</p>}
+          </ActionForm>
+        </CollapsibleCard>
+        </aside>
+      </div>
+    </>}
+
+    {view === "settings" && <>
+      <div className="two-col">
+        <section className="form">
+        <div className="card">
+          <h2>Edit course</h2>
+          <ActionForm action={updateCourse} submitLabel="Save course changes">
+            <input type="hidden" name="courseId" value={course.id} />
+            <label>Course title<input name="title" required defaultValue={course.title} /></label>
+            <label>Category<input name="category" required defaultValue={course.category} /></label>
+            <label>Description<textarea name="description" required defaultValue={course.description} /></label>
+            <div className="form-row">
+              <label>Duration (minutes)<input name="durationMinutes" type="number" min="1" defaultValue={course.durationMinutes} /></label>
+              <label>Pass percentage<input name="passPercentage" type="number" min="1" max="100" defaultValue={course.passPercentage} /></label>
+            </div>
+            <label>AI token allowance<input name="aiTokenLimit" type="number" min="0" defaultValue={course.aiTokenLimit} /></label>
+            <fieldset>
+              <legend>Applicable companies</legend>
+              {companies.map((company) => <label className="checkbox" key={company.id}>
+                <input type="checkbox" name="companyIds" value={company.id} defaultChecked={selectedCompanyIds.has(company.id)} />{company.name}
+              </label>)}
+            </fieldset>
+            <label className="checkbox"><input type="checkbox" name="certificateEnabled" defaultChecked={course.certificateEnabled} />Certificate enabled</label>
+            <label className="checkbox"><input type="checkbox" name="leaderboardEnabled" defaultChecked={course.leaderboardEnabled} />Leaderboard enabled</label>
+          </ActionForm>
+        </div>
+        </section>
+        <aside className="form">
         <div className="card">
           <h2>Course controls</h2>
           <p><strong>Teachers:</strong> {course.teachers.length ? course.teachers.map((t) => t.user.employee?.name ?? t.user.email).join(", ") : "None assigned"}</p>
@@ -358,63 +476,8 @@ export default async function CourseAdminPage({ params }: { params: Promise<{ id
             <label>Type the course title to confirm<input name="confirmTitle" autoComplete="off" placeholder={course.title} /></label>
           </ActionForm>}
         </div>
-
-        <CollapsibleCard title="Assign Teachers – Click for entire list" summary={`${selectedTeacherIds.size} assigned`}>
-          <ActionForm action={updateCourseTeachers} submitLabel="Save teacher assignment">
-            <input type="hidden" name="courseId" value={course.id} />
-            {teachers.length ? teachers.map((teacher) => <label className="checkbox" key={teacher.id}>
-              <input type="checkbox" name="teacherIds" value={teacher.id} defaultChecked={selectedTeacherIds.has(teacher.id)} />{teacher.employee?.name ?? teacher.email}
-            </label>) : <p className="muted">No active teachers are available. Grant teacher role from Employees first.</p>}
-          </ActionForm>
-        </CollapsibleCard>
-
-        <div className="card">
-          <h2>Enroll employees</h2>
-          {course.status !== "PUBLISHED" ? <p>Publish this course before enrolling learners.</p> : !course.isActive ? <p>Reactivate this course before enrolling new learners.</p> : <>
-            {employees.length ? <CourseEnrollmentPicker
-              courseId={course.id}
-              employees={employees.map((employee) => ({
-                id: employee.id,
-                name: employee.name,
-                employeeCode: employee.employeeCode,
-                email: employee.email,
-                companyName: employee.company.name,
-                isAdminLearner: employee.user?.roles.some((role) => role.role === UserRole.SUPER_ADMIN) ?? false,
-              }))}
-            /> : <p>All existing employees are enrolled.</p>}
-
-            <hr />
-            <h3>Or upload a roster</h3>
-            <p className="muted">
-              For a full class list at once. Matches existing employees by e-mail;
-              an e-mail nobody has seen — an intern, for example — is registered
-              as a new learner and enrolled in the same step.{" "}
-              <a href={withBase("/api/templates/enrollment")}>Download the template</a>.
-            </p>
-            <ActionForm action={enrollFromTemplate} submitLabel="Upload and enroll">
-              <input type="hidden" name="courseId" value={course.id} />
-              <label>Roster CSV or Excel<input type="file" name="file" accept=".csv,.xlsx,.xls" required /></label>
-            </ActionForm>
-          </>}
-        </div>
-
-        {isSuperAdmin && <div className="card">
-          <h2>Learner Q&amp;A History (AI &amp; Teacher)</h2>
-          <LearnerQaHistory courseId={course.id} aiLearners={aiLearners} teacherLearners={teacherLearners} />
-        </div>}
-
-        {course.leaderboardEnabled && <div className="card">
-          <h2>Toppers</h2>
-          <p className="muted">{assessmentLeaderboard.length ? "Formula: assessment score 70% + assessment speed 30%. Assessment score is averaged across every quiz-eligible module attempted." : "Formula: progress score 70% + speed score 30%."}</p>
-          <ol className="leaderboard-list">
-            {(assessmentLeaderboard.length ? assessmentLeaderboard : progressLeaderboard).map((row) => <li key={row.enrollmentId}>
-              <strong>{row.employeeName}</strong>
-              <span>{row.rankScore}% - {formatDuration(row.completionSeconds)}</span>
-            </li>)}
-          </ol>
-          {!(assessmentLeaderboard.length ? assessmentLeaderboard : progressLeaderboard).length && <p>No learner progress yet.</p>}
-        </div>}
-      </aside>
-    </div>
+        </aside>
+      </div>
+    </>}
   </main>;
 }

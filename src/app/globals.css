@@ -819,3 +819,24 @@ table[data-xl] th[data-sort="desc"]::after { content:"\25BC"; color:#1d4ed8; }
 .tr-score strong { display:block; font-size:1.6rem; color:#c2410c; line-height:1.1; }
 .tr-flags-box { border:1px solid #f0b4b4; background:#fdf4f4; border-radius:12px; padding:.9rem 1rem; margin-top:1rem; }
 .tr-red { color:var(--danger); font-weight:700; }
+
+/* Course admin page: the row of section tiles. */
+.hub-tiles { display:grid; grid-template-columns:repeat(auto-fit,minmax(138px,1fr)); gap:.75rem; margin:0 0 1.25rem; }
+.hub-tile { position:relative; display:flex; flex-direction:column; gap:.2rem; padding:.9rem 1rem .85rem; background:white; border:1px solid #e3e8f0; border-radius:var(--radius); box-shadow:var(--shadow); color:#12233f; text-decoration:none; transition:transform .15s ease, box-shadow .15s ease, border-color .15s ease; }
+.hub-tile:hover { transform:translateY(-2px); box-shadow:var(--shadow-lift); }
+.hub-tile svg { color:#1f3a8a; margin-bottom:.2rem; }
+.hub-tile strong { font-size:1rem; }
+.hub-tile .hub-stat { font-size:.82rem; color:#5b6b85; }
+.hub-tile .hub-tag { align-self:flex-start; margin-bottom:.35rem; padding:.12rem .55rem; border-radius:99px; background:#e8eefc; color:#1f3a8a; font-size:.68rem; font-weight:700; letter-spacing:.04em; text-transform:uppercase; }
+.hub-tile.module-two .hub-tag { background:#e3f5ec; color:#0f6b3f; }
+.hub-tile.module-two svg { color:#0f6b3f; }
+.hub-tile.active { border-color:#1f3a8a; box-shadow:0 0 0 2px #1f3a8a, var(--shadow); }
+.hub-tile.module-two.active { border-color:#0f6b3f; box-shadow:0 0 0 2px #0f6b3f, var(--shadow); }
+.hub-tile.dim { border-style:dashed; background:#fafbfd; }
+.hub-tile.dim .hub-stat { color:#8a6a1f; }
+.kaushal-steps { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:.75rem; margin:1rem 0; padding:0; list-style:none; counter-reset:step; }
+.kaushal-steps li { counter-increment:step; padding:.8rem .9rem; border:1px solid #e3e8f0; border-radius:var(--radius); background:#fafbfd; font-size:.9rem; }
+.kaushal-steps li::before { content:"Step " counter(step); display:block; margin-bottom:.2rem; font-size:.7rem; font-weight:700; letter-spacing:.05em; text-transform:uppercase; color:#0f6b3f; }
+.kaushal-facts { display:flex; flex-wrap:wrap; gap:.6rem; margin:.5rem 0 1rem; }
+.kaushal-facts span { padding:.35rem .75rem; border-radius:99px; background:#eef2f8; font-size:.85rem; }
+.kaushal-facts strong { margin-right:.25rem; }
