@@ -3,8 +3,8 @@
  *
  * Relative imports only: this file is exercised by vitest and has no database or framework in it.
  */
-export const STAFF_REEL_MAX_SECONDS = 30;
-/** A phone's "30 second" clip is often 30.04: a little give, but the rule shown to people stays 30. */
+export const STAFF_REEL_MAX_SECONDS = 60;
+/** A phone's "60 second" clip is often 60.04: a little give, but the rule shown to people stays 60. */
 export const STAFF_REEL_SECONDS_GIVE = 0.5;
 export const STAFF_REEL_MAX_PER_MONTH = 5;
 export const STAFF_REEL_MAX_BYTES = 40 * 1024 * 1024;

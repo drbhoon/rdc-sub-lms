@@ -857,7 +857,7 @@ enum StaffReelStatus {
   REJECTED
 }
 
-/// A reel a member of staff uploaded (up to 30 seconds, about RDC). An administrator approves it before it
+/// A reel a member of staff uploaded (up to 60 seconds, about RDC). An administrator approves it before it
 /// goes live and gives it a rating out of 10 that the uploader never sees; the feed shows the highest
 /// rating first, newer first among equals. Removing one deletes the file (storedKey goes null) but keeps
 /// the row, so the month's count of five, the likes and the report stay true.

@@ -33,10 +33,11 @@ describe("mp4DurationSeconds", () => {
 });
 
 describe("staff reel rules", () => {
-  it("allows 30 seconds, with a hair of give, and nothing longer", () => {
-    expect(staffReelLengthOk(30)).toBe(true);
-    expect(staffReelLengthOk(30.04)).toBe(true);
-    expect(staffReelLengthOk(31)).toBe(false);
+  it("allows one minute, with a hair of give, and nothing longer", () => {
+    expect(staffReelLengthOk(45)).toBe(true);
+    expect(staffReelLengthOk(60)).toBe(true);
+    expect(staffReelLengthOk(60.04)).toBe(true);
+    expect(staffReelLengthOk(61)).toBe(false);
     expect(staffReelLengthOk(0)).toBe(false);
     expect(staffReelLengthOk(Number.NaN)).toBe(false);
   });
