@@ -3,6 +3,8 @@ import { after } from "next/server";
 import { CourseEmailStatus, CourseEmailType, type Course, type Employee } from "@prisma/client";
 import { db } from "@/lib/db";
 import { env } from "@/lib/env";
+import { renderNarration, sessionNarration } from "@/lib/ilt-narration";
+import { upcomingSessions } from "@/lib/ilt-upcoming";
 import { type TeacherQuestionEmail, teacherQuestionMessage } from "./teacher-question-email";
 import { type TeacherRoleEmail, teacherRoleMessage } from "./teacher-role-email";
 
@@ -29,7 +31,23 @@ export function transport() {
   });
 }
 
-function enrollmentMessage(input: CourseEmailInput) {
+/**
+ * The live sessions of an instructor-led course, told in the body of the e-mail (date, time, instructor, Meet link),
+ * so the learner does not have to open the course to find out when it is. Nothing for a course without sessions.
+ * Never stops the e-mail: if the sessions cannot be read the e-mail goes out as before.
+ */
+async function sessionStory(courseId: string) {
+  try {
+    return renderNarration(sessionNarration(await upcomingSessions(courseId)));
+  } catch (error) {
+    console.error(`[course-email] could not read the live sessions of ${courseId}:`, error instanceof Error ? error.message : error);
+    return renderNarration([]);
+  }
+}
+
+type SessionStory = Awaited<ReturnType<typeof sessionStory>>;
+
+function enrollmentMessage(input: CourseEmailInput, story: SessionStory) {
   const link = courseLink(input.course.id);
   const subject = `RDC Learning: New course assigned - ${input.course.title}`;
   const text = [
@@ -38,16 +56,17 @@ function enrollmentMessage(input: CourseEmailInput) {
     `You have been enrolled in the course "${input.course.title}" on RDC Learning.`,
     `Expected duration: ${input.course.durationMinutes} minutes.`,
     "",
+    ...story.text.flatMap((line) => [line, ""]),
     `Open the course: ${link}`,
     "",
     "Regards,",
     "RDC Learning",
   ].join("\n");
-  const html = `<p>Dear ${input.employee.name},</p><p>You have been enrolled in the course <strong>${input.course.title}</strong> on RDC Learning.</p><p>Expected duration: ${input.course.durationMinutes} minutes.</p><p><a href="${link}">Open the course</a></p><p>Regards,<br/>RDC Learning</p>`;
+  const html = `<p>Dear ${input.employee.name},</p><p>You have been enrolled in the course <strong>${input.course.title}</strong> on RDC Learning.</p><p>Expected duration: ${input.course.durationMinutes} minutes.</p>${story.html}<p><a href="${link}">Open the course</a></p><p>Regards,<br/>RDC Learning</p>`;
   return { subject, text, html };
 }
 
-function reminderMessage(input: CourseEmailInput) {
+function reminderMessage(input: CourseEmailInput, story: SessionStory) {
   const link = courseLink(input.course.id);
   const subject = `RDC Learning reminder: ${input.course.title}`;
   const text = [
@@ -55,17 +74,19 @@ function reminderMessage(input: CourseEmailInput) {
     "",
     `This is a reminder to complete your assigned course "${input.course.title}".`,
     "",
+    ...story.text.flatMap((line) => [line, ""]),
     `Open the course: ${link}`,
     "",
     "Regards,",
     "RDC Learning",
   ].join("\n");
-  const html = `<p>Dear ${input.employee.name},</p><p>This is a reminder to complete your assigned course <strong>${input.course.title}</strong>.</p><p><a href="${link}">Open the course</a></p><p>Regards,<br/>RDC Learning</p>`;
+  const html = `<p>Dear ${input.employee.name},</p><p>This is a reminder to complete your assigned course <strong>${input.course.title}</strong>.</p>${story.html}<p><a href="${link}">Open the course</a></p><p>Regards,<br/>RDC Learning</p>`;
   return { subject, text, html };
 }
 
 export async function sendCourseEmail(input: CourseEmailInput) {
-  const message = input.type === CourseEmailType.ENROLLMENT ? enrollmentMessage(input) : reminderMessage(input);
+  const story = await sessionStory(input.course.id);
+  const message = input.type === CourseEmailType.ENROLLMENT ? enrollmentMessage(input, story) : reminderMessage(input, story);
   let status: CourseEmailStatus = CourseEmailStatus.SENT;
   let error: string | undefined;
 
