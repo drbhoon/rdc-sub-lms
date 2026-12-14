@@ -170,10 +170,14 @@ export async function submitSetA(attemptId: string, employeeId: string | null, s
 
     const marked = markSetA(dealtOf(attempt), { ...readDraft(attempt.setADraft), ...sent });
     const result = setAResult(marked)!;
+    // HR's uploaded Set B bank, if there is one; otherwise the built-in list is dealt from.
+    const uploaded = result.pass
+      ? (await tx.kaushalSetBQuestion.findMany({ where: { type: attempt.type }, select: { question: true, group: true } })).map((row) => ({ text: row.question, group: row.group ?? undefined }))
+      : [];
     await tx.kaushalAttempt.update({
       where: { id: attemptId },
       data: result.pass
-        ? { status: "SET_B", setAResult: marked as unknown as Prisma.InputJsonValue, setASubmittedAt: now, setBQuestions: pickSetB(attempt.type as KaushalType), setADraft: Prisma.DbNull, setADraftSavedAt: null }
+        ? { status: "SET_B", setAResult: marked as unknown as Prisma.InputJsonValue, setASubmittedAt: now, setBQuestions: pickSetB(attempt.type as KaushalType, Math.random, uploaded), setADraft: Prisma.DbNull, setADraftSavedAt: null }
         : { status: "SUBMITTED", setAResult: marked as unknown as Prisma.InputJsonValue, setASubmittedAt: now, submittedAt: now, setADraft: Prisma.DbNull, setADraftSavedAt: null },
     });
     return { percent: result.percent, score: result.score, total: result.total, qualified: result.pass, already: false };

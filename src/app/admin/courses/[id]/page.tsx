@@ -7,7 +7,8 @@ import { withBase } from "@/lib/base-path";
 import { notFound } from "next/navigation";
 import { UserRole } from "@prisma/client";
 import { setCourseKaushalType } from "@/actions/kaushal";
-import { KAUSHAL_NAME, KAUSHAL_TYPES, SET_A, SET_B } from "@/lib/kaushal-rules";
+import { KAUSHAL_NAME, KAUSHAL_TYPES, SET_A, SET_B, isKaushalType } from "@/lib/kaushal-rules";
+import { builtInSetB } from "@/lib/kaushal-set-b";
 import { deleteCourse, enrollFromTemplate, setCourseActive, updateCourse, updateCourseTeachers } from "@/actions/courses";
 import { deleteCourseContent, retryContent } from "@/actions/content";
 import { createClassroom, deleteClassroom, updateClassroom } from "@/actions/classrooms";
@@ -183,7 +184,8 @@ export default async function CourseAdminPage({ params, searchParams }: { params
       db.kaushalAttempt.count({ where: { courseId: course.id } }),
       db.kaushalAttempt.count({ where: { courseId: course.id, status: "SUBMITTED" } }),
       db.kaushalQuestion.count({ where: { type: course.kaushalType } }),
-    ]).then(([attempts, finished, bank]) => ({ attempts, finished, bank }))
+      db.kaushalSetBQuestion.count({ where: { type: course.kaushalType } }),
+    ]).then(([attempts, finished, bank, uploadedB]) => ({ attempts, finished, bank, setB: uploadedB || (isKaushalType(course.kaushalType) ? builtInSetB(course.kaushalType).length : 0) }))
     : null;
 
   const liveQuizzes = course.assessments.filter((assessment) => assessment.status === "ACTIVE").length;
@@ -298,9 +300,10 @@ export default async function CourseAdminPage({ params, searchParams }: { params
               <span><strong>{kaushalStats.attempts}</strong>attempt{kaushalStats.attempts === 1 ? "" : "s"}</span>
               <span><strong>{kaushalStats.finished}</strong>finished</span>
               <span><strong>{kaushalStats.bank}</strong>Set A questions in the bank</span>
+              <span><strong>{kaushalStats.setB}</strong>Set B questions in the bank</span>
             </div>
-            {kaushalStats.bank === 0 && <p className="error">The Set A question bank is empty, so learners cannot start. Upload it on the Kaushal results page.</p>}
-            <p><Link className="button secondary" href={`/admin/kaushal?type=${course.kaushalType}`}>Kaushal results and question bank</Link></p>
+            {kaushalStats.bank === 0 && <p className="error">The Set A question bank is empty, so learners cannot start. Upload it on the Kaushal questions page.</p>}
+            <p className="button-row"><Link className="button secondary" href={`/admin/kaushal?type=${course.kaushalType}`}>Kaushal results</Link><Link className="button secondary" href={`/admin/kaushal-questions?type=${course.kaushalType}`}>Question banks (Set A and B)</Link></p>
           </>}
         </div>
     </section>}

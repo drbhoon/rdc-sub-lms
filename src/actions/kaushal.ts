@@ -7,7 +7,8 @@ import { audit } from "@/lib/audit";
 import { parseAssessmentRows } from "@/lib/assessment-import";
 import { db } from "@/lib/db";
 import { requeueScoring, scoreSetB } from "@/lib/kaushal-attempts";
-import { KAUSHAL_NAME, isKaushalType } from "@/lib/kaushal-rules";
+import { KAUSHAL_NAME, SET_A, SET_B, isKaushalType } from "@/lib/kaushal-rules";
+import { parseSetBRows } from "@/lib/kaushal-set-b-import";
 import { requireRole } from "@/lib/session";
 import { readTabularFile } from "@/lib/tabular-import";
 
@@ -47,10 +48,45 @@ export async function uploadKaushalBank(_: ActionState, formData: FormData): Pro
     });
     await audit(actor.id, "KAUSHAL_BANK_UPLOADED", "KaushalQuestion", type, { count: questions.length });
     revalidatePath("/admin/kaushal");
-    return { message: `${KAUSHAL_NAME[type]}: ${questions.length} Set A questions loaded. Each attempt is dealt 30 of them at random.` };
+    revalidatePath("/admin/kaushal-questions");
+    return { message: `${KAUSHAL_NAME[type]}: ${questions.length} Set A questions loaded. Each attempt is dealt ${SET_A.questions} of them at random.` };
   } catch (error) {
     return { message: error instanceof Error ? error.message : "The question file could not be read." };
   }
+}
+
+/**
+ * Replace one certification's Set B (subjective) bank with an uploaded Excel or CSV file. Tests already past Set A keep the ten
+ * questions they were dealt; the next ones are dealt from this bank.
+ */
+export async function uploadKaushalSetBBank(_: ActionState, formData: FormData): Promise<ActionState> {
+  const actor = await requireRole(UserRole.ADMIN);
+  const type = String(formData.get("type") ?? "");
+  if (!isKaushalType(type)) return { message: "Choose which Kaushal certification this bank is for." };
+  const file = formData.get("file");
+  if (!(file instanceof File)) return { message: "Select the question file (Excel or CSV)." };
+  try {
+    const questions = parseSetBRows(await readTabularFile(file));
+    await db.$transaction(async (tx) => {
+      await tx.kaushalSetBQuestion.deleteMany({ where: { type } });
+      await tx.kaushalSetBQuestion.createMany({ data: questions.map((q) => ({ type, srNo: q.order, question: q.text, group: q.group })) });
+    });
+    await audit(actor.id, "KAUSHAL_SET_B_BANK_UPLOADED", "KaushalSetBQuestion", type, { count: questions.length });
+    revalidatePath("/admin/kaushal-questions");
+    return { message: `${KAUSHAL_NAME[type]}: ${questions.length} Set B questions loaded. Each attempt is dealt ${SET_B.questions} of them at random.` };
+  } catch (error) {
+    return { message: error instanceof Error ? error.message : "The question file could not be read." };
+  }
+}
+
+/** Go back to the Set B questions built into the program: the uploaded bank for this certification is removed. */
+export async function useBuiltInSetB(formData: FormData): Promise<void> {
+  const actor = await requireRole(UserRole.ADMIN);
+  const type = String(formData.get("type") ?? "");
+  if (!isKaushalType(type)) return;
+  const removed = await db.kaushalSetBQuestion.deleteMany({ where: { type } });
+  await audit(actor.id, "KAUSHAL_SET_B_BANK_REMOVED", "KaushalSetBQuestion", type, { removed: removed.count });
+  revalidatePath("/admin/kaushal-questions");
 }
 
 /** HR allows one more attempt, as a retest: the learner can start another from their course page. */

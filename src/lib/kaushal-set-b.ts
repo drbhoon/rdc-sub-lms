@@ -11,18 +11,37 @@ export function shuffled<T>(list: readonly T[], random: () => number = Math.rand
   return out;
 }
 
+/** The questions built into the program for a certification: used until HR uploads a bank of their own. */
+export function builtInSetB(type: KaushalType): readonly SetBQuestion[] {
+  return type === "kaushal_batching" ? BATCHING_SET_B : type === "kaushal_tech" ? TECHNICAL_SET_B : MATERIALS_SET_B;
+}
+
+/** The pool an attempt is dealt from: HR's uploaded bank when there is one, otherwise the built-in list. */
+export function setBPool(type: KaushalType, uploaded?: readonly SetBQuestion[] | null): readonly SetBQuestion[] {
+  return uploaded && uploaded.length ? uploaded : builtInSetB(type);
+}
+
+/** Batching keeps this balance (HR, July 2026): this many from group 1, the rest from group 2. */
+const BATCHING_FROM_GROUP_ONE = 7;
+
 /**
  * The ten subjective questions one attempt is dealt.
  *
- * Batching keeps the balance HR chose (July 2026): 7 from the operations-and-safety group and 3 from
- * maintenance-and-troubleshooting, so nobody gets ten of one kind. The others are ten at random from the whole bank.
+ * Batching keeps the balance HR chose: 7 from the operations-and-safety group (1) and 3 from
+ * maintenance-and-troubleshooting (2), so nobody gets ten of one kind. That needs a pool with both groups, which the
+ * built-in list and an upload carrying a Group column both have. Anything else is ten at random from the whole pool.
  */
-export function pickSetB(type: KaushalType, random: () => number = Math.random): string[] {
+export function pickSetB(type: KaushalType, random: () => number = Math.random, uploaded?: readonly SetBQuestion[] | null): string[] {
+  const pool = setBPool(type, uploaded);
   if (type === "kaushal_batching") {
-    const one = shuffled(BATCHING_SET_B.filter((q) => q.group === 1), random).slice(0, 7);
-    const two = shuffled(BATCHING_SET_B.filter((q) => q.group === 2), random).slice(0, SET_B.questions - 7);
-    return shuffled([...one, ...two], random).map((q) => q.text);
+    const groupOne = pool.filter((q) => q.group === 1);
+    const groupTwo = pool.filter((q) => q.group === 2);
+    const fromTwo = SET_B.questions - BATCHING_FROM_GROUP_ONE;
+    if (groupOne.length >= BATCHING_FROM_GROUP_ONE && groupTwo.length >= fromTwo) {
+      const one = shuffled(groupOne, random).slice(0, BATCHING_FROM_GROUP_ONE);
+      const two = shuffled(groupTwo, random).slice(0, fromTwo);
+      return shuffled([...one, ...two], random).map((q) => q.text);
+    }
   }
-  const bank: SetBQuestion[] = type === "kaushal_tech" ? TECHNICAL_SET_B : MATERIALS_SET_B;
-  return shuffled(bank, random).slice(0, SET_B.questions).map((q) => q.text);
+  return shuffled(pool, random).slice(0, SET_B.questions).map((q) => q.text);
 }

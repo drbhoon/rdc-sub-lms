@@ -1047,6 +1047,20 @@ model KaushalQuestion {
   @@index([type])
 }
 
+/// A Set B (subjective) question HR uploaded. A certification with none uploaded uses the built-in list
+/// (kaushal-set-b-bank.ts). Each attempt is dealt 10 of them at random; for Batching, `group` 1 and 2 keep the 7 + 3 balance.
+model KaushalSetBQuestion {
+  id        String   @id @default(cuid())
+  /// kaushal_mm, kaushal_batching or kaushal_tech.
+  type      String
+  srNo      Int
+  question  String
+  group     Int?
+  createdAt DateTime @default(now())
+
+  @@index([type])
+}
+
 /// One person's sitting of a Kaushal certification: Set A, then (if they qualify) Set B, scored by AI.
 /// Results brought over from the EVAL app have no employee or course, only the name and join code.
 model KaushalAttempt {

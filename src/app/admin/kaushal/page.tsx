@@ -1,8 +1,7 @@
 import { Award } from "lucide-react";
 import { UserRole } from "@prisma/client";
 import Link from "next/link";
-import { allowKaushalRetest, reevaluateKaushal, uploadKaushalBank } from "@/actions/kaushal";
-import { ActionForm } from "@/components/action-form";
+import { allowKaushalRetest, reevaluateKaushal } from "@/actions/kaushal";
 import { AdminHero } from "@/components/admin-ui";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { withBase } from "@/lib/base-path";
@@ -15,7 +14,7 @@ import { requireRole } from "@/lib/session";
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
-/** Kaushal certification results for HR: who took which, how they scored, PDFs, Excel and ZIP, and the Set A question banks. */
+/** Kaushal certification results for HR: who took which, how they scored, PDFs, Excel and ZIP, and a pointer to the question banks. */
 export default async function KaushalResultsPage({ searchParams }: { searchParams: Promise<{ type?: string; from?: string; to?: string; q?: string }> }) {
   await requireRole(UserRole.ADMIN);
   const query = await searchParams;
@@ -78,16 +77,9 @@ export default async function KaushalResultsPage({ searchParams }: { searchParam
     </section>
 
     <section className="card">
-      <h2>Set A question banks</h2>
-      <p className="muted">Each attempt is dealt {SET_A.questions} questions at random from its bank. Upload an Excel or CSV file with the columns Sr. No., Question, Option A to D, Answer Option and Time Seconds; it replaces that certification&apos;s bank. Tests already started keep the questions they were dealt.</p>
-      <ul className="requirement-list">{KAUSHAL_TYPES.map((t) => <li key={t}><strong>{KAUSHAL_NAME[t]}</strong>: {bankSize.get(t) ?? 0} questions{!bankSize.get(t) && " (none loaded: learners cannot start Set A)"}</li>)}</ul>
-      <ActionForm action={uploadKaushalBank} submitLabel="Upload and replace this bank">
-        <label>Replace the bank for
-          <select name="type" defaultValue={type}>{KAUSHAL_TYPES.map((t) => <option key={t} value={t}>{KAUSHAL_NAME[t]}</option>)}</select>
-        </label>
-        <label>Question file<input type="file" name="file" accept=".csv,.xlsx,.xls" required /></label>
-      </ActionForm>
-      <p className="muted">Courses carry a certification from the course&apos;s own admin page (<Link href="/admin/courses">Courses</Link>, then Kaushal certification).</p>
+      <h2>Question banks</h2>
+      <ul className="requirement-list">{KAUSHAL_TYPES.map((t) => <li key={t}><strong>{KAUSHAL_NAME[t]}</strong>: {bankSize.get(t) ?? 0} Set A questions{!bankSize.get(t) && " (none loaded: learners cannot start Set A)"}</li>)}</ul>
+      <p className="muted">Both banks, Set A and Set B, are listed, downloaded and uploaded on the <Link href="/admin/kaushal-questions">Kaushal questions</Link> page. Courses carry a certification from the course&apos;s own admin page (<Link href="/admin/courses">Courses</Link>, then Kaushal certification).</p>
     </section>
   </main>;
 }
