@@ -840,3 +840,5 @@ table[data-xl] th[data-sort="desc"]::after { content:"\25BC"; color:#1d4ed8; }
 .kaushal-facts { display:flex; flex-wrap:wrap; gap:.6rem; margin:.5rem 0 1rem; }
 .kaushal-facts span { padding:.35rem .75rem; border-radius:99px; background:#eef2f8; font-size:.85rem; }
 .kaushal-facts strong { margin-right:.25rem; }
+.check-row { display:flex; gap:.6rem; align-items:center; margin:.45rem 0; font-weight:400; }
+.check-row input { width:auto; flex:0 0 auto; margin:0; }

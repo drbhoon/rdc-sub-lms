@@ -1,6 +1,6 @@
 import { AssessmentKind, AssessmentStatus } from "@prisma/client";
 import { db } from "@/lib/db";
-import { finalSitting, isResumable, type FinalSchedule, type FinalSitting } from "@/lib/final-sitting";
+import { finalSitting, isResumable, type EarlierFinalResult, type FinalSchedule, type FinalSitting } from "@/lib/final-sitting";
 
 /** The schedule row that covers learners in no classroom is keyed by this. */
 export const NO_CLASSROOM = "none";
@@ -35,8 +35,8 @@ export type FinalAttemptSummary = {
 
 /**
  * Each learner's attempts on the live final. Attempts on an earlier version of
- * the final do not count: building the final again is a new sitting, the same
- * way it already resets everyone's score for it.
+ * the final do not use up an attempt: building the final again is a new sitting.
+ * Scores on earlier versions still count; see loadEarlierFinalResults.
  */
 export async function loadFinalAttempts(assessmentId: string, timeLimitSeconds: number, employeeIds?: string[], now = new Date()): Promise<Map<string, FinalAttemptSummary>> {
   const attempts = await db.assessmentAttempt.findMany({
@@ -59,6 +59,27 @@ export async function loadFinalAttempts(assessmentId: string, timeLimitSeconds: 
     summaries.set(attempt.employeeId, summary);
   }
   return summaries;
+}
+
+/** Each learner's best submitted score on the course's retired finals, for those who have one. */
+export async function loadEarlierFinalResults(courseId: string, employeeIds: string[]): Promise<Map<string, EarlierFinalResult>> {
+  const attempts = await db.assessmentAttempt.findMany({
+    where: {
+      status: "SUBMITTED",
+      employeeId: { in: employeeIds },
+      assessment: { courseId, kind: AssessmentKind.FINAL, status: AssessmentStatus.INACTIVE },
+    },
+    select: { employeeId: true, scorePercent: true, passed: true, submittedAt: true, assessment: { select: { version: true } } },
+    orderBy: { submittedAt: "asc" },
+  });
+  const best = new Map<string, EarlierFinalResult>();
+  for (const attempt of attempts) {
+    const held = best.get(attempt.employeeId);
+    if (!held || attempt.scorePercent > held.score) {
+      best.set(attempt.employeeId, { score: attempt.scorePercent, passed: attempt.passed, version: attempt.assessment.version, submittedAt: attempt.submittedAt });
+    }
+  }
+  return best;
 }
 
 export const emptyAttempts: FinalAttemptSummary = { used: 0, resumable: null, bestScore: null, passed: false, abandoned: 0 };

@@ -14,6 +14,7 @@ import {
   type KaushalType,
 } from "@/lib/kaushal-rules";
 import { pickSetB, shuffled } from "@/lib/kaushal-set-b";
+import { allows, currentSitting, linkAttempt, type CurrentSitting } from "@/lib/kaushal-sittings";
 import {
   asArray, dealtOf, expiryOf, markSetA, readTextDraft, setBQuestionsOf,
   type DealtQuestion, type TextDraft,
@@ -25,6 +26,9 @@ export * from "@/lib/kaushal-sitting";
 
 /** A whole class can press Submit in the same minute: wait for a turn rather than give up after 2 seconds. */
 const PATIENT = { maxWait: 15_000, timeout: 20_000 };
+
+/** Set B runs 20 minutes. */
+const SET_B_GRACE_MS = 25 * 60_000;
 
 // ── Locking ────────────────────────────────────────────────────────────────
 
@@ -46,6 +50,12 @@ export type KaushalStanding = {
   /** An attempt not yet closed, which the learner picks up again instead of starting another. */
   inProgress: KaushalAttempt | null;
   passed: KaushalAttempt | null;
+  /** Nothing stands in the way of an attempt except, perhaps, the supervised sitting. */
+  eligible: boolean;
+  /** The supervised sitting scheduled for this learner, if any. */
+  sitting: CurrentSitting | null;
+  /** The supervising manager has released the test: it may be taken (or carried on) now. */
+  released: boolean;
   /** A new attempt may be started now. */
   canStart: boolean;
   /** Not open and nothing left to do but ask HR. */
@@ -75,19 +85,23 @@ export async function kaushalStanding(employeeId: string, courseId: string): Pro
   const type = enrollment.course.kaushalType;
   // Loaded here, not at the top: the certificate code is server-only, and the worker imports this file too.
   const { courseModuleStatus } = await import("@/lib/certificate-record");
-  const [attempts, bankSize, module] = await Promise.all([
+  const [attempts, bankSize, module, sitting] = await Promise.all([
     db.kaushalAttempt.findMany({ where: { enrollmentId: enrollment.id }, orderBy: { attemptNumber: "asc" } }),
     db.kaushalQuestion.count({ where: { type } }),
     courseModuleStatus(employeeId, courseId),
+    currentSitting(enrollment.id),
   ]);
   const inProgress = attempts.find((a) => a.status !== "SUBMITTED") ?? null;
   const passed = attempts.find(isPassed) ?? null;
   const used = attempts.length >= enrollment.kaushalAttemptsAllowed;
   // Set B is scored a minute or so after it is handed in: until then there is nothing to ask HR for, and nothing to start.
   const scoring = attempts.some((a) => a.status === "SUBMITTED" && (a.evalStatus === "queued" || a.evalStatus === "running"));
+  const eligible = module.ready && !inProgress && !passed && !used && !scoring && bankSize > 0;
+  const released = allows(sitting, inProgress?.id ?? null);
   return {
     type, courseTitle: enrollment.course.title, locked: module.ready ? [] : module.missing, attempts, inProgress, passed,
-    canStart: module.ready && !inProgress && !passed && !used && !scoring && bankSize > 0,
+    eligible, sitting, released,
+    canStart: eligible && released,
     usedUp: module.ready && !inProgress && !passed && used && !scoring,
     bankSize,
   };
@@ -99,11 +113,17 @@ export type StartOutcome = { attemptId: string } | { error: string };
 export async function startKaushalAttempt(employeeId: string, courseId: string): Promise<StartOutcome> {
   const standing = await kaushalStanding(employeeId, courseId);
   if (!standing) return { error: "This course does not have a Kaushal Score Module." };
-  if (standing.inProgress) return { attemptId: standing.inProgress.id };
+  const locked = "This test is taken under supervision. It opens when your supervising manager starts it for you.";
+  if (standing.inProgress) {
+    if (!standing.released) return { error: locked };
+    await linkAttempt(standing.sitting!.id, standing.inProgress.id);
+    return { attemptId: standing.inProgress.id };
+  }
   if (standing.locked.length) return { error: "Finish the course module first." };
   if (standing.passed) return { error: "You have already passed this certification." };
   if (standing.usedUp) return { error: "You have used your attempt. Please ask HR to allow another." };
   if (!standing.bankSize) return { error: "Set A questions have not been loaded for this assessment yet. Please contact HR." };
+  if (!standing.released) return { error: locked };
 
   const [enrollment, employee, bank] = await Promise.all([
     db.enrollment.findUniqueOrThrow({ where: { employeeId_courseId: { employeeId, courseId } } }),
@@ -128,6 +148,7 @@ export async function startKaushalAttempt(employeeId: string, courseId: string):
         setAQuestions: dealt as unknown as Prisma.InputJsonValue,
       },
     });
+    await linkAttempt(standing.sitting!.id, attempt.id);
     return { attemptId: attempt.id };
   } catch (error) {
     // Two clicks at once read the same count; the unique key lets one through, and the other is sent to it.
@@ -137,6 +158,16 @@ export async function startKaushalAttempt(employeeId: string, courseId: string):
     }
     throw error;
   }
+}
+
+/**
+ * Whether an attempt already begun may be opened now: only inside a sitting its supervisor has released. Set B with
+ * its clock already running is let through, so a reload in the last minutes does not shut someone out.
+ */
+export async function mayContinue(attempt: Pick<KaushalAttempt, "id" | "enrollmentId" | "setBStartedAt">, now = new Date()): Promise<boolean> {
+  if (attempt.setBStartedAt && now.getTime() - attempt.setBStartedAt.getTime() < SET_B_GRACE_MS) return true;
+  if (!attempt.enrollmentId) return false;
+  return allows(await currentSitting(attempt.enrollmentId, now), attempt.id);
 }
 
 // ── Set A ──────────────────────────────────────────────────────────────────

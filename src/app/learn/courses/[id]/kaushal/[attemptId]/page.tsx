@@ -2,7 +2,7 @@ import { notFound, redirect } from "next/navigation";
 import { KaushalPlayer } from "@/components/kaushal-player";
 import { readDraft } from "@/lib/assessment-draft";
 import { db } from "@/lib/db";
-import { dealtOf, publicQuestion, readTextDraft, setBQuestionsOf, setBRemaining } from "@/lib/kaushal-attempts";
+import { dealtOf, mayContinue, publicQuestion, readTextDraft, setBQuestionsOf, setBRemaining } from "@/lib/kaushal-attempts";
 import { setAResult } from "@/lib/kaushal-rules";
 import { requireUser } from "@/lib/session";
 
@@ -14,6 +14,8 @@ export default async function KaushalSitting({ params }: { params: Promise<{ id:
   if (!attempt) notFound();
   // Finished: the course's Kaushal page shows how it went.
   if (attempt.status === "SUBMITTED") redirect(`/learn/courses/${id}/kaushal`);
+  // Not inside a sitting the supervisor has released: the questions are not shown.
+  if (!await mayContinue(attempt)) redirect(`/learn/courses/${id}/kaushal`);
 
   const marks = setAResult(attempt.setAResult as { score: number; total: number } | null);
   const started = attempt.setBStartedAt;

@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import "./globals.css";
 import { logout } from "@/actions/auth";
+import { supervisingCount } from "@/lib/kaushal-sittings";
 import { currentUser, hasRole } from "@/lib/session";
 import { AppNav, type NavItem } from "@/components/app-nav";
 import { withBase } from "@/lib/base-path";
@@ -31,6 +32,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
       hasRole(user, "SUPER_ADMIN") ? { href: "/admin/employees", label: "Employees" } : { href: "/admin/assign", label: "Assign courses" },
       { href: "/admin/courses", label: "Courses" },
       { href: "/admin/kaushal", label: "Kaushal results" },
+      { href: "/admin/kaushal-sittings", label: "Kaushal sittings" },
       { href: "/admin/kaushal-questions", label: "Kaushal questions" },
       // The monthly trainee reports, as sub-items of Assessments. More assessments will join them here.
       { href: "/admin/assessments/ops", label: "Operational Trainee Report", heading: "Assessments" },
@@ -41,6 +43,8 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   if (user && hasRole(user, "LEARNER")) {
     navItems.push({ href: "/learn/courses", label: "My courses" });
   }
+  // Only for a manager who has been chosen to supervise a Kaushal test.
+  if (user?.employeeId && await supervisingCount(user.employeeId)) navItems.push({ href: "/learn/supervise", label: "Supervise tests" });
   // The reels items sit together at the bottom of the list: watch (everyone who signs in), upload (with an employee
   // record) and, for an administrator, review. The reels report is one of the Reports.
   const reelItems: NavItem[] = [];

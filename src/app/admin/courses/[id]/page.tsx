@@ -280,6 +280,8 @@ export default async function CourseAdminPage({ params, searchParams }: { params
           <p className="muted">On a Kaushal course, the lessons and self assessment are Module 1, the Course Module. Once a learner has finished them, Module 2 opens: the certification test.</p>
           <ol className="kaushal-steps">
             <li>Learner finishes the Course Module: lessons, self assessment and feedback.</li>
+            <li>HR schedules a supervised sitting and chooses the supervising manager (Kaushal sittings).</li>
+            <li>At the sitting, the manager starts the test from their own sign-in.</li>
             <li>Set A: {SET_A.questions} multiple-choice questions. Pass mark {SET_A.passPercent}%.</li>
             <li>Set B: {SET_B.questions} subjective questions, scored by AI. Pass mark {SET_B.passPercent}%.</li>
             <li>Passing both issues the Kaushal certificate.</li>
@@ -303,7 +305,7 @@ export default async function CourseAdminPage({ params, searchParams }: { params
               <span><strong>{kaushalStats.setB}</strong>Set B questions in the bank</span>
             </div>
             {kaushalStats.bank === 0 && <p className="error">The Set A question bank is empty, so learners cannot start. Upload it on the Kaushal questions page.</p>}
-            <p className="button-row"><Link className="button secondary" href={`/admin/kaushal?type=${course.kaushalType}`}>Kaushal results</Link><Link className="button secondary" href={`/admin/kaushal-questions?type=${course.kaushalType}`}>Question banks (Set A and B)</Link></p>
+            <p className="button-row"><Link className="button" href={`/admin/kaushal-sittings?course=${course.id}`}>Schedule supervised sittings</Link><Link className="button secondary" href={`/admin/kaushal?type=${course.kaushalType}`}>Kaushal results</Link><Link className="button secondary" href={`/admin/kaushal-questions?type=${course.kaushalType}`}>Question banks (Set A and B)</Link></p>
           </>}
         </div>
     </section>}

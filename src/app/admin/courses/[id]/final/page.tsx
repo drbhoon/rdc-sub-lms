@@ -8,9 +8,9 @@ import { FinalSchedulePanel, type ScheduleRow } from "@/components/final-schedul
 import { withBase } from "@/lib/base-path";
 import { db } from "@/lib/db";
 import {
-  activeFinalAssessment, emptyAttempts, loadFinalAttempts, loadFinalSchedules, NO_CLASSROOM, sittingForEnrollment,
+  activeFinalAssessment, emptyAttempts, loadEarlierFinalResults, loadFinalAttempts, loadFinalSchedules, NO_CLASSROOM, sittingForEnrollment,
 } from "@/lib/final-schedule";
-import { finalSitting, type FinalSchedule } from "@/lib/final-sitting";
+import { countingFinalResult, finalSitting, type FinalSchedule } from "@/lib/final-sitting";
 import { formatIst } from "@/lib/ist";
 import { requireRole } from "@/lib/session";
 import { learnersOnly } from "@/lib/teacher-preview";
@@ -21,6 +21,7 @@ const PAGE_LIMIT = 2000;
 const SHOW = [
   ["", "Everyone"],
   ["not_started", "Has not started it"],
+  ["earlier", "Score from an earlier version"],
   ["used", "Attempt used"],
   ["in_progress", "In progress"],
 ] as const;
@@ -74,7 +75,11 @@ export default async function FinalAssessmentPage({ params, searchParams }: {
     }),
   ]);
 
-  const attempts = final ? await loadFinalAttempts(final.id, final.timeLimitSeconds, enrollments.map((enrollment) => enrollment.employeeId), now) : new Map();
+  const employeeIds = enrollments.map((enrollment) => enrollment.employeeId);
+  const [attempts, earlier] = await Promise.all([
+    final ? loadFinalAttempts(final.id, final.timeLimitSeconds, employeeIds, now) : new Map(),
+    loadEarlierFinalResults(id, employeeIds),
+  ]);
 
   const rows: ScheduleRow[] = [
     ...classrooms.map((room) => ({
@@ -91,9 +96,10 @@ export default async function FinalAssessmentPage({ params, searchParams }: {
   const learnerRows = enrollments.map((enrollment) => {
     const summary = attempts.get(enrollment.employeeId) ?? emptyAttempts;
     const sitting = sittingForEnrollment(enrollment, schedules, summary, now);
-    return { enrollment, summary, sitting };
-  }).filter(({ summary, sitting }) => {
-    if (showFilter === "not_started") return summary.used === 0;
+    return { enrollment, summary, sitting, result: countingFinalResult(summary, earlier.get(enrollment.employeeId)) };
+  }).filter(({ enrollment, summary, sitting }) => {
+    if (showFilter === "not_started") return summary.used === 0 && !earlier.has(enrollment.employeeId);
+    if (showFilter === "earlier") return earlier.has(enrollment.employeeId);
     if (showFilter === "used") return sitting.state === "USED";
     if (showFilter === "in_progress") return sitting.state === "RESUME";
     return true;
@@ -134,6 +140,11 @@ export default async function FinalAssessmentPage({ params, searchParams }: {
         An attempt counts from the moment it is started, even if the learner leaves the page. Allowing another attempt gives
         that learner exactly one more than they have used and lets them start straight away, whatever their class&apos;s schedule says.
       </p>
+      {earlier.size > 0 && <p className="message">
+        The final assessment was built again after some learners had sat it. Their earlier score still counts towards the course
+        result, the Excel download and the certificate, and is shown below as from an earlier version. Attempts are counted on the
+        current version only, so they can still sit it; the higher score then counts.
+      </p>}
       <form className="employee-search" method="get" role="search">
         <input type="search" name="q" defaultValue={query} placeholder="Search by name or employee code" aria-label="Search learners" maxLength={100} />
         <select name="show" defaultValue={showFilter} aria-label="Show">
@@ -145,7 +156,7 @@ export default async function FinalAssessmentPage({ params, searchParams }: {
       <div className="table-wrap"><table>
         <thead><tr><th>Learner</th><th>Classroom</th><th>Final assessment</th><th>Attempts</th><th>Result</th><th></th></tr></thead>
         <tbody>
-          {learnerRows.map(({ enrollment, summary, sitting }) => {
+          {learnerRows.map(({ enrollment, summary, sitting, result }) => {
             const exhausted = summary.used >= enrollment.finalAttemptsAllowed;
             const canOpen = sitting.state === "NOT_SCHEDULED" || sitting.state === "SCHEDULED" || sitting.state === "CLOSED";
             const label = exhausted ? "Allow another attempt" : canOpen ? "Let them start now" : null;
@@ -154,7 +165,9 @@ export default async function FinalAssessmentPage({ params, searchParams }: {
               <td>{enrollment.classroom?.name ?? <span className="muted">None</span>}</td>
               <td>{stateText(sitting)}{enrollment.finalAdminOpened && sitting.state === "OPEN" && <><br /><span className="muted">Allowed by an admin</span></>}</td>
               <td>{summary.used} of {enrollment.finalAttemptsAllowed}{summary.abandoned > 0 && <><br /><span className="muted">{summary.abandoned} not submitted</span></>}</td>
-              <td>{summary.bestScore !== null ? <><strong>{summary.bestScore}%</strong> <span className="badge">{summary.passed ? "Passed" : "Not passed"}</span></> : <span className="muted">-</span>}</td>
+              <td>{result ? <><strong>{result.score}%</strong> <span className="badge">{result.passed ? "Passed" : "Not passed"}</span>
+                {result.fromEarlierVersion && <><br /><span className="muted">Earlier version (v{result.version}){result.submittedAt ? `, ${formatIst(result.submittedAt)}` : ""}</span></>}
+              </> : <span className="muted">-</span>}</td>
               <td>{final && label && <AllowAttemptButton enrollmentId={enrollment.id} learner={enrollment.employee.name} label={label} />}</td>
             </tr>;
           })}

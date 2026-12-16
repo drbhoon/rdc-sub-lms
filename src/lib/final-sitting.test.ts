@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { afterAllowing, finalSitting, isResumable, secondsLeft, type FinalSittingInput } from "./final-sitting";
+import { afterAllowing, finalSitting, isResumable, secondsLeft, type FinalSittingInput, countingFinalResult } from "./final-sitting";
 
 const at = (iso: string) => new Date(iso);
 const base: FinalSittingInput = {
@@ -69,5 +69,28 @@ describe("resuming", () => {
   it("a resumed attempt keeps the clock it already had, never below zero", () => {
     expect(secondsLeft(started, 2400, at("2026-10-12T05:10:00Z"))).toBe(1800);
     expect(secondsLeft(started, 2400, at("2026-10-12T06:00:00Z"))).toBe(0);
+  });
+});
+
+describe("countingFinalResult", () => {
+  const earlier = { score: 90, passed: true, version: 1, submittedAt: null };
+
+  it("shows the earlier version's score when the live final has not been sat (the Excel file does)", () => {
+    expect(countingFinalResult({ bestScore: null, passed: false }, earlier))
+      .toMatchObject({ score: 90, passed: true, fromEarlierVersion: true, version: 1 });
+  });
+
+  it("keeps the higher score, whichever version it is from", () => {
+    expect(countingFinalResult({ bestScore: 70, passed: true }, earlier)).toMatchObject({ score: 90, fromEarlierVersion: true });
+    expect(countingFinalResult({ bestScore: 95, passed: true }, earlier)).toEqual({ score: 95, passed: true, fromEarlierVersion: false });
+    expect(countingFinalResult({ bestScore: 90, passed: true }, earlier)).toMatchObject({ fromEarlierVersion: false });
+  });
+
+  it("shows nothing for someone who has never submitted a final", () => {
+    expect(countingFinalResult({ bestScore: null, passed: false }, undefined)).toBeNull();
+  });
+
+  it("shows a zero as a score, not as blank", () => {
+    expect(countingFinalResult({ bestScore: 0, passed: false }, undefined)).toMatchObject({ score: 0 });
   });
 });

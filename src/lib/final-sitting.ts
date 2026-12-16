@@ -65,3 +65,21 @@ export function secondsLeft(startedAt: Date, timeLimitSeconds: number, now: Date
 export function afterAllowing(current: { attemptsUsed: number; attemptsAllowed: number }) {
   return { attemptsAllowed: Math.max(current.attemptsAllowed, current.attemptsUsed + 1), adminOpened: true };
 }
+
+/** A learner's best submitted score on a version of the final that has since been replaced. */
+export type EarlierFinalResult = { score: number; passed: boolean; version: number; submittedAt: Date | null };
+
+/**
+ * The score that counts, for showing next to attempts on the live final. The course result, the Excel download and
+ * the certificate take the best score on ANY version of the final (lib/course-grades), so a screen that shows only
+ * the live version's score would call someone blank whom the download calls 90%.
+ */
+export function countingFinalResult(
+  current: { bestScore: number | null; passed: boolean },
+  earlier: EarlierFinalResult | undefined,
+): { score: number; passed: boolean; fromEarlierVersion: boolean; version?: number; submittedAt?: Date | null } | null {
+  if (earlier && (current.bestScore === null || earlier.score > current.bestScore)) {
+    return { score: earlier.score, passed: earlier.passed, fromEarlierVersion: true, version: earlier.version, submittedAt: earlier.submittedAt };
+  }
+  return current.bestScore === null ? null : { score: current.bestScore, passed: current.passed, fromEarlierVersion: false };
+}

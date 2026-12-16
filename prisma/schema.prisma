@@ -168,6 +168,8 @@ model Employee {
   enrollments        Enrollment[]
   assessmentAttempts AssessmentAttempt[]
   kaushalAttempts    KaushalAttempt[]
+  /// Kaushal tests this person is the supervising manager of.
+  supervisedSittings KaushalSitting[]     @relation("KaushalSupervisor")
   feedbackResponses  FeedbackResponse[]
   aiInteractions     CourseAiInteraction[]
   emailLogs          CourseEmailLog[]
@@ -429,6 +431,7 @@ model Enrollment {
   iltAttendance          IltAttendance[]
   kaushalAttempts        KaushalAttempt[]
 
+  kaushalSittings   KaushalSitting[]
   @@unique([employeeId, courseId])
   @@index([courseId, status])
 }
@@ -1222,4 +1225,26 @@ model ReportOverlapJudgement {
 
   @@id([subjectId, otherId])
   @@index([otherId])
+}
+
+/// A supervised Kaushal test: when a learner may take it and which manager supervises. The learner cannot open the
+/// test until that manager, signed in as themselves, releases it (releasedAt).
+model KaushalSitting {
+  id           String     @id @default(cuid())
+  enrollmentId String
+  enrollment   Enrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  supervisorId String
+  supervisor   Employee   @relation("KaushalSupervisor", fields: [supervisorId], references: [id], onDelete: Cascade)
+  opensAt      DateTime
+  closesAt     DateTime
+  venue        String?
+  releasedAt   DateTime?
+  /// The attempt taken at this sitting, once the learner starts.
+  attemptId    String?
+  cancelledAt  DateTime?
+  createdById  String?
+  createdAt    DateTime   @default(now())
+
+  @@index([enrollmentId])
+  @@index([supervisorId, closesAt])
 }

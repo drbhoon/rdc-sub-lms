@@ -2,7 +2,7 @@ import { after } from "next/server";
 import { revalidatePath } from "next/cache";
 import { readDraft } from "@/lib/assessment-draft";
 import {
-  readTextDraft, saveSetADraft, saveSetBDraft, scoreSetB, setBRemaining, startSetB, submitSetA, submitSetB,
+  mayContinue, readTextDraft, saveSetADraft, saveSetBDraft, scoreSetB, setBRemaining, startSetB, submitSetA, submitSetB,
 } from "@/lib/kaushal-attempts";
 import { currentUser } from "@/lib/session";
 import { db } from "@/lib/db";
@@ -49,8 +49,9 @@ export async function POST(request: Request, context: { params: Promise<{ attemp
   const input = await read(request);
   if (input.refusal) return input.refusal;
   const { attemptId } = await context.params;
-  const courseId = (await db.kaushalAttempt.findFirst({ where: { id: attemptId, employeeId: input.employeeId }, select: { courseId: true } }))?.courseId;
-  if (courseId === undefined) return json({ message: "Assessment attempt not found." }, 404);
+  const attempt = await db.kaushalAttempt.findFirst({ where: { id: attemptId, employeeId: input.employeeId }, select: { id: true, courseId: true, enrollmentId: true, setBStartedAt: true } });
+  if (!attempt) return json({ message: "Assessment attempt not found." }, 404);
+  const { courseId } = attempt;
 
   if (input.body.action === "submitA") {
     const outcome = await submitSetA(attemptId, input.employeeId, readDraft(input.body.answers));
@@ -59,6 +60,8 @@ export async function POST(request: Request, context: { params: Promise<{ attemp
     return json({ ...outcome, message: outcome.qualified ? "You have qualified for Set B." : "Your Set A marks do not qualify you for Set B. HR will allow you a retest." });
   }
   if (input.body.action === "startB") {
+    // Set B is part of the same supervised sitting. Handing answers in is never blocked.
+    if (!await mayContinue(attempt)) return json({ message: "Your supervised sitting has ended. Ask your administrator to schedule Set B with a supervisor." }, 409);
     const outcome = await startSetB(attemptId, input.employeeId);
     if (!outcome) return json({ message: STEP }, 409);
     // The clock is the server's: the browser is told how much is left, not trusted to keep its own count.
