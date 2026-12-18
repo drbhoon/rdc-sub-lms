@@ -34,6 +34,13 @@ const ICONS: Record<string, LucideIcon> = {
 /** Tabs shown along the bottom of a phone before the rest go behind "More". */
 const TAB_LIMIT = 4;
 
+/** The person's photo over their initials; if it will not load, the initials show. */
+function Avatar({ src }: { src: string }) {
+  const [failed, setFailed] = useState(false);
+  // eslint-disable-next-line @next/next/no-img-element
+  return failed ? null : <img src={src} alt="" onError={() => setFailed(true)} />;
+}
+
 const initials = (name: string) =>
   name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase()).join("") || "?";
 
@@ -52,7 +59,7 @@ const initials = (name: string) =>
  * `signOut` is the sign-out form, built on the server and handed in, so this
  * file stays presentation only.
  */
-export function AppNav({ items, name, email, signOut }: { items: NavItem[]; name: string; email: string; signOut: ReactNode }) {
+export function AppNav({ items, name, email, signOut, photoUrl }: { items: NavItem[]; name: string; email: string; signOut: ReactNode; photoUrl?: string }) {
   const pathname = usePathname() || "/";
   // The sheet remembers the page it was opened on, so moving to another page
   // closes it without an effect.
@@ -114,7 +121,7 @@ export function AppNav({ items, name, email, signOut }: { items: NavItem[]; name
         })}
       </nav>
       <div className="side-user">
-        <div className="avatar" aria-hidden="true">{initials(name)}</div>
+        <div className="avatar" aria-hidden="true">{initials(name)}{photoUrl && <Avatar src={photoUrl} />}</div>
         <div className="side-user-text"><strong>{name}</strong><span>{email}</span></div>
         {signOut}
       </div>
@@ -138,7 +145,7 @@ export function AppNav({ items, name, email, signOut }: { items: NavItem[]; name
     {sheetOpen && <div className="sheet-backdrop" onClick={() => setOpenAt(null)}>
       <div className="sheet" role="dialog" aria-label="More" onClick={(event) => event.stopPropagation()}>
         <div className="sheet-head">
-          <div className="avatar" aria-hidden="true">{initials(name)}</div>
+          <div className="avatar" aria-hidden="true">{initials(name)}{photoUrl && <Avatar src={photoUrl} />}</div>
           <div className="side-user-text"><strong>{name}</strong><span>{email}</span></div>
           <button type="button" className="icon-button" aria-label="Close" onClick={() => setOpenAt(null)}><X size={20} aria-hidden="true" /></button>
         </div>

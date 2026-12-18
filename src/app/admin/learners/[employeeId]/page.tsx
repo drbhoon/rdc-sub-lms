@@ -2,12 +2,14 @@ import { Bot, CheckCheck, Library, Pencil, UserRound } from "lucide-react";
 import { AdminHero, StatTile, toneAt } from "@/components/admin-ui";
 import { notFound } from "next/navigation";
 import { UserRole } from "@prisma/client";
+import { allowPhotoChange, lockPhoto } from "@/actions/photo";
 import { audit } from "@/lib/audit";
 import { getCertificateRecord } from "@/lib/certificate-record";
 import { withBase } from "@/lib/base-path";
 import { db } from "@/lib/db";
 import { requireRole } from "@/lib/session";
 import { formatIst } from "@/lib/ist";
+import { ConfirmFormButton } from "@/components/confirm-form-button";
 
 function answerText(value: unknown) {
   if (Array.isArray(value)) return value.map(String).join("; ");
@@ -43,6 +45,7 @@ export default async function LearnerActivityPage({ params }: { params: Promise<
     },
   });
   if (!employee) notFound();
+  const photo = await db.userPhoto.findFirst({ where: { user: { employeeId: employee.id } }, select: { unlockedAt: true, updatedAt: true } });
   // Which finished courses have a certificate to download, by the same rules the learner faces.
   const certificateCourses = new Set<string>();
   for (const enrollment of employee.enrollments) {
@@ -58,6 +61,25 @@ export default async function LearnerActivityPage({ params }: { params: Promise<
       <span className="muted"> The portal exactly as they see it, read-only.</span>
     </p>
     <AdminHero icon={UserRound} title={employee.name} subtitle={`${employee.employeeCode} · ${employee.email} · ${employee.company.name} · ${employee.designation}`} />
+    <section className="card photo-admin">
+      {photo
+        // eslint-disable-next-line @next/next/no-img-element
+        ? <img src={withBase(`/api/photo/employee/${employee.id}?v=${photo.updatedAt.getTime()}`)} alt={`Photo of ${employee.name}`} width={96} height={96} />
+        : <div className="photo-none" aria-hidden="true">?</div>}
+      <div>
+        <h2>Photo</h2>
+        {!photo && <p className="muted">Not given yet. They are asked for it the next time they use LMS, and nothing else opens until they give it.</p>}
+        {photo && !photo.unlockedAt && <>
+          <p className="muted">Given {formatIst(photo.updatedAt)} and locked. They cannot change it unless you allow it.</p>
+          <ConfirmFormButton action={allowPhotoChange} fields={{ employeeId: employee.id }} label="Allow photo change"
+            question={`Let ${employee.name} replace their photo? They will be asked for a new one the next time they use LMS.`} />
+        </>}
+        {photo?.unlockedAt && <>
+          <p className="muted">You allowed a change on {formatIst(photo.unlockedAt)}. They are asked for a new photo the next time they use LMS, and it locks again when they save.</p>
+          <form action={lockPhoto}><input type="hidden" name="employeeId" value={employee.id} /><button className="secondary">Withdraw permission</button></form>
+        </>}
+      </div>
+    </section>
     <div className="stat-grid">
       <StatTile icon={Library} value={employee.enrollments.length} label="Course enrolments" tone={toneAt(0)} />
       <StatTile icon={CheckCheck} value={employee.enrollments.filter((item) => item.status === "COMPLETED").length} label="Courses completed" tone={toneAt(1)} />

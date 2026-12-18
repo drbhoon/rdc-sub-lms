@@ -196,8 +196,24 @@ model User {
   answeredQuestions CourseQuestion[]
   evaluationsGiven  TeacherEvaluation[]
   auditLogs         AuditLog[]
+  photo             UserPhoto?
   createdAt         DateTime            @default(now())
   updatedAt         DateTime            @updatedAt
+}
+
+/// The one photo each signed-in person must give the first time they use LMS.
+/// Kept here, not in the HR portal: once saved it is locked, and only an
+/// administrator can open it for a change (unlockedAt), after which the next
+/// save locks it again. Always a 320x320 WebP, re-drawn on the server.
+model UserPhoto {
+  userId       String    @id
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  image        Bytes
+  /// Set by an administrator to let this person replace the photo once; cleared by the save.
+  unlockedAt   DateTime?
+  unlockedById String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
 }
 
 model UserRoleGrant {

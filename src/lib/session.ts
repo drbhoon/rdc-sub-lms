@@ -4,6 +4,7 @@ import type { UserRole } from "@prisma/client";
 import { db } from "@/lib/db";
 import { env } from "@/lib/env";
 import { loginUrl } from "@/lib/next-path";
+import { photoRequired } from "@/lib/photo";
 import { hasAnyEffectiveRole, hasEffectiveRole } from "@/lib/roles";
 import { randomToken, tokenHash } from "@/lib/security";
 import { VIEW_AS_COOKIE, readViewAsValue } from "@/lib/view-as";
@@ -39,7 +40,8 @@ export async function signedInUser() {
   if (!token) return null;
   const session = await db.session.findUnique({
     where: { tokenHash: tokenHash(token) },
-    include: { user: { include: { roles: true, employee: { include: { company: true } } } } },
+    // The photo is only asked about (is there one?), never loaded: its bytes are served by /api/photo.
+    include: { user: { include: { roles: true, employee: { include: { company: true } }, photo: { select: { userId: true, unlockedAt: true, updatedAt: true } } } } },
   });
   if (!session || session.expiresAt <= new Date() || session.user.employee?.status === "INACTIVE") return null;
   return { user: session.user, token, jar };
@@ -56,7 +58,7 @@ export async function currentUser() {
   // more. Nothing can be written meanwhile (lib/db.ts).
   const target = hasEffectiveRole(real, "SUPER_ADMIN") ? readViewAsValue(jar.get(VIEW_AS_COOKIE)?.value, token, real.id) : null;
   if (target) {
-    const learner = await db.user.findUnique({ where: { employeeId: target }, include: { roles: true, employee: { include: { company: true } } } });
+    const learner = await db.user.findUnique({ where: { employeeId: target }, include: { roles: true, employee: { include: { company: true } }, photo: { select: { userId: true, unlockedAt: true, updatedAt: true } } } });
     if (learner) {
       const viewingAs: ViewingAs = { adminUserId: real.id, adminName: real.employee?.name ?? real.email, employeeId: target };
       return { ...learner, viewingAs: viewingAs as ViewingAs | null };
@@ -65,13 +67,23 @@ export async function currentUser() {
   return { ...real, viewingAs: null as ViewingAs | null };
 }
 
-export async function requireUser() {
+/** Whether this person still has to give their photo before using LMS (lib/photo.ts). */
+export function needsPhoto(user: NonNullable<Awaited<ReturnType<typeof currentUser>>>): boolean {
+  return photoRequired({ signedIn: true, viewingAs: Boolean(user.viewingAs), hasPhoto: Boolean(user.photo), unlocked: Boolean(user.photo?.unlockedAt) });
+}
+
+/**
+ * `photoOptional` is for the photo page itself: everything else sends a person
+ * who has not given their photo yet to /photo first (Dr Bhoon, 2026-12-18).
+ */
+export async function requireUser(options: { photoOptional?: boolean } = {}) {
   const user = await currentUser();
   if (!user) {
     // Signed out: to the login, remembering the page asked for (set by
     // src/proxy.ts), so an invite link lands on its course once they are in.
     redirect(loginUrl((await headers()).get("x-next-path")));
   }
+  if (!options.photoOptional && needsPhoto(user)) redirect("/photo");
   return user;
 }
 

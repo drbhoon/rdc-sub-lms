@@ -3,7 +3,7 @@ import localFont from "next/font/local";
 import "./globals.css";
 import { logout } from "@/actions/auth";
 import { supervisingCount } from "@/lib/kaushal-sittings";
-import { currentUser, hasRole } from "@/lib/session";
+import { currentUser, hasRole, needsPhoto } from "@/lib/session";
 import { AppNav, type NavItem } from "@/components/app-nav";
 import { withBase } from "@/lib/base-path";
 import { ViewOnlyGuard } from "@/components/view-only-guard";
@@ -23,6 +23,8 @@ export const viewport: Viewport = { themeColor: "#12233f", viewportFit: "cover" 
 
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   const user = await currentUser();
+  // Nothing but the photo page until the person has given their photo (lib/photo.ts).
+  const photoFirst = Boolean(user && needsPhoto(user));
   const navItems: NavItem[] = [];
   if (user && hasRole(user, "ADMIN")) {
     // An Admin has no employee master (that is the Super Admin's); they get a page to assign courses instead.
@@ -58,8 +60,9 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   const signOut = user?.viewingAs
     ? <a className="signout" href={stopUrl}>Stop viewing</a>
     : <form action={logout}><button type="submit" className="signout">Sign out</button></form>;
-  return <html lang="en" className={inter.variable}><body><div className={`shell${user ? " has-nav" : ""}${user?.viewingAs ? " view-only" : ""}`}>
-    {user && <AppNav items={navItems} name={user.employee?.name ?? user.email} email={user.email} signOut={signOut} />}
+  return <html lang="en" className={inter.variable}><body><div className={`shell${user && !photoFirst ? " has-nav" : ""}${user?.viewingAs ? " view-only" : ""}`}>
+    {user && !photoFirst && <AppNav items={navItems} name={user.employee?.name ?? user.email} email={user.email} signOut={signOut} photoUrl={user.photo ? withBase(`/api/photo?v=${user.photo.updatedAt.getTime()}`) : undefined} />}
+    {user && photoFirst && <header className="photo-bar"><strong>RDC Learning</strong>{signOut}</header>}
     <div className="app-main">
       {user?.viewingAs && <ViewOnlyGuard />}
       {user?.viewingAs && <div className="view-as-banner" role="status">
