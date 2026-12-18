@@ -56,7 +56,8 @@ export default async function LearnCourse({ params }: { params: Promise<{ id: st
             include: {
               questions: true,
               courseContent: { include: { lessons: true } },
-              attempts: { where: { employeeId: user.employeeId, status: "SUBMITTED" }, orderBy: [{ scorePercent: "desc" }, { timeTakenSeconds: "asc" }], take: 1 },
+              // The LAST attempt is the one that counts.
+              attempts: { where: { employeeId: user.employeeId, status: "SUBMITTED" }, orderBy: [{ submittedAt: "desc" }, { startedAt: "desc" }], take: 1 },
             },
           },
           // Every ACTIVE form, not one — a feedback form belongs to a module
@@ -231,7 +232,7 @@ export default async function LearnCourse({ params }: { params: Promise<{ id: st
     <h3>MCQ assessment</h3>
     <p><strong>{assessment.title}</strong></p>
     <p className="muted">{assessment.questionsPerAttempt ?? assessment.questions.length} random questions from a bank of {assessment.questions.length} · pass mark {assessment.passPercentage}%</p>
-    {bestAttempt ? <p><span className="badge">{bestAttempt.passed ? "Passed" : "Not passed yet"}</span> Best score: {bestAttempt.scorePercent}%</p> : <p className="muted">No submitted attempts yet.</p>}
+    {bestAttempt ? <p><span className="badge">{bestAttempt.passed ? "Passed" : "Not passed yet"}</span> Your last score: {bestAttempt.scorePercent}%</p> : <p className="muted">No submitted attempts yet.</p>}
     <form action={startAssessment}>
       <input type="hidden" name="assessmentId" value={assessment.id} />
       <button>{bestAttempt ? "Retake assessment" : "Start assessment"}</button>
@@ -312,7 +313,7 @@ export default async function LearnCourse({ params }: { params: Promise<{ id: st
     <p><strong>{assessment.title}</strong></p>
     <p className="muted">{assessment.questionsPerAttempt ?? assessment.questions.length} random questions from a bank of {assessment.questions.length} · pass mark {assessment.passPercentage}% · {Math.round(assessment.timeLimitSeconds / 60)} minutes · one attempt</p>
     {bestAttempt && <p><span className="badge">{bestAttempt.passed ? "Passed" : "Not passed"}</span> Your score: {bestAttempt.scorePercent}%</p>}
-    {earlierFinal && (!bestAttempt || earlierFinal.score > bestAttempt.scorePercent) && <p><span className="badge">{earlierFinal.passed ? "Passed" : "Not passed"}</span> Your score: {earlierFinal.score}% on an earlier version of this assessment. It counts towards your course result.</p>}
+    {earlierFinal && (!bestAttempt || (earlierFinal.submittedAt && bestAttempt.submittedAt && earlierFinal.submittedAt > bestAttempt.submittedAt)) && <p><span className="badge">{earlierFinal.passed ? "Passed" : "Not passed"}</span> Your score: {earlierFinal.score}% on an earlier version of this assessment. It counts towards your course result.</p>}
     {finalState?.state === "NOT_SCHEDULED" && <p className="message">Your final assessment has not been scheduled yet. Your administrator will schedule it for your class, and it will open here at that time.</p>}
     {finalState?.state === "SCHEDULED" && <p className="message">Your final assessment opens on <strong>{formatIst(finalState.opensAt)}</strong>.</p>}
     {finalState?.state === "CLOSED" && <p className="message">The final assessment for your class closed on {formatIst(finalState.closedAt)}.{earlierFinal ? "" : " If you could not take it, please contact your administrator."}</p>}

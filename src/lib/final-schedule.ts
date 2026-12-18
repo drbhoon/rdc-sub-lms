@@ -26,9 +26,12 @@ export type FinalAttemptSummary = {
   used: number;
   /** An attempt still inside its own time limit. */
   resumable: { id: string; startedAt: Date } | null;
-  /** Best submitted score, for showing; null if none submitted. */
-  bestScore: number | null;
+  /** The score of the last submitted attempt, which is the one that counts; null if none submitted. */
+  lastScore: number | null;
+  /** Whether that last attempt passed. */
   passed: boolean;
+  /** When that last attempt was submitted. */
+  lastAt: Date | null;
   /** Started but never submitted and past its time limit: used, and not resumable. */
   abandoned: number;
 };
@@ -41,16 +44,17 @@ export type FinalAttemptSummary = {
 export async function loadFinalAttempts(assessmentId: string, timeLimitSeconds: number, employeeIds?: string[], now = new Date()): Promise<Map<string, FinalAttemptSummary>> {
   const attempts = await db.assessmentAttempt.findMany({
     where: { assessmentId, ...(employeeIds ? { employeeId: { in: employeeIds } } : {}) },
-    select: { id: true, employeeId: true, status: true, startedAt: true, scorePercent: true, passed: true },
+    select: { id: true, employeeId: true, status: true, startedAt: true, submittedAt: true, scorePercent: true, passed: true },
     orderBy: { startedAt: "asc" },
   });
   const summaries = new Map<string, FinalAttemptSummary>();
   for (const attempt of attempts) {
-    const summary = summaries.get(attempt.employeeId) ?? { used: 0, resumable: null, bestScore: null, passed: false, abandoned: 0 };
+    const summary = summaries.get(attempt.employeeId) ?? { ...emptyAttempts };
     summary.used += 1;
     if (attempt.status === "SUBMITTED") {
-      if (summary.bestScore === null || attempt.scorePercent > summary.bestScore) summary.bestScore = attempt.scorePercent;
-      if (attempt.passed) summary.passed = true;
+      // The LAST one counts, not the best: an admin who lets someone sit it again means the new result to stand.
+      const at = attempt.submittedAt ?? attempt.startedAt;
+      if (!summary.lastAt || at >= summary.lastAt) { summary.lastScore = attempt.scorePercent; summary.passed = attempt.passed; summary.lastAt = at; }
     } else if (isResumable(attempt, timeLimitSeconds, now)) {
       summary.resumable = { id: attempt.id, startedAt: attempt.startedAt };
     } else if (attempt.status === "IN_PROGRESS") {
@@ -61,7 +65,7 @@ export async function loadFinalAttempts(assessmentId: string, timeLimitSeconds: 
   return summaries;
 }
 
-/** Each learner's best submitted score on the course's retired finals, for those who have one. */
+/** Each learner's last submitted score on the course's retired finals, for those who have one. */
 export async function loadEarlierFinalResults(courseId: string, employeeIds: string[]): Promise<Map<string, EarlierFinalResult>> {
   const attempts = await db.assessmentAttempt.findMany({
     where: {
@@ -72,17 +76,18 @@ export async function loadEarlierFinalResults(courseId: string, employeeIds: str
     select: { employeeId: true, scorePercent: true, passed: true, submittedAt: true, assessment: { select: { version: true } } },
     orderBy: { submittedAt: "asc" },
   });
-  const best = new Map<string, EarlierFinalResult>();
+  const latest = new Map<string, EarlierFinalResult>();
   for (const attempt of attempts) {
-    const held = best.get(attempt.employeeId);
-    if (!held || attempt.scorePercent > held.score) {
-      best.set(attempt.employeeId, { score: attempt.scorePercent, passed: attempt.passed, version: attempt.assessment.version, submittedAt: attempt.submittedAt });
+    const held = latest.get(attempt.employeeId);
+    // Oldest first, so a later attempt replaces an earlier one, higher or not.
+    if (!held || (attempt.submittedAt ?? 0) >= (held.submittedAt ?? 0)) {
+      latest.set(attempt.employeeId, { score: attempt.scorePercent, passed: attempt.passed, version: attempt.assessment.version, submittedAt: attempt.submittedAt });
     }
   }
-  return best;
+  return latest;
 }
 
-export const emptyAttempts: FinalAttemptSummary = { used: 0, resumable: null, bestScore: null, passed: false, abandoned: 0 };
+export const emptyAttempts: FinalAttemptSummary = { used: 0, resumable: null, lastScore: null, passed: false, lastAt: null, abandoned: 0 };
 
 /** The one question everything asks: may this learner start the final now? */
 export function sittingForEnrollment(

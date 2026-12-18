@@ -73,24 +73,28 @@ describe("resuming", () => {
 });
 
 describe("countingFinalResult", () => {
-  const earlier = { score: 90, passed: true, version: 1, submittedAt: null };
+  const earlier = { score: 90, passed: true, version: 1, submittedAt: at("2026-12-09T05:20:00Z") };
+  const none = { lastScore: null, passed: false, lastAt: null };
+  const current = (lastScore: number, passed: boolean, iso = "2026-12-17T10:00:00Z") => ({ lastScore, passed, lastAt: at(iso) });
 
   it("shows the earlier version's score when the live final has not been sat (the Excel file does)", () => {
-    expect(countingFinalResult({ bestScore: null, passed: false }, earlier))
-      .toMatchObject({ score: 90, passed: true, fromEarlierVersion: true, version: 1 });
+    expect(countingFinalResult(none, earlier)).toMatchObject({ score: 90, passed: true, fromEarlierVersion: true, version: 1 });
   });
 
-  it("keeps the higher score, whichever version it is from", () => {
-    expect(countingFinalResult({ bestScore: 70, passed: true }, earlier)).toMatchObject({ score: 90, fromEarlierVersion: true });
-    expect(countingFinalResult({ bestScore: 95, passed: true }, earlier)).toEqual({ score: 95, passed: true, fromEarlierVersion: false });
-    expect(countingFinalResult({ bestScore: 90, passed: true }, earlier)).toMatchObject({ fromEarlierVersion: false });
+  it("takes the LAST score, not the best: a retest that scores lower replaces a 100", () => {
+    expect(countingFinalResult(current(70, false), { ...earlier, score: 100 })).toEqual({ score: 70, passed: false, fromEarlierVersion: false });
+    expect(countingFinalResult(current(95, true), earlier)).toEqual({ score: 95, passed: true, fromEarlierVersion: false });
+  });
+
+  it("uses the earlier version only when it really is the later sitting", () => {
+    expect(countingFinalResult(current(60, true, "2026-12-01T10:00:00Z"), earlier)).toMatchObject({ score: 90, fromEarlierVersion: true });
   });
 
   it("shows nothing for someone who has never submitted a final", () => {
-    expect(countingFinalResult({ bestScore: null, passed: false }, undefined)).toBeNull();
+    expect(countingFinalResult(none, undefined)).toBeNull();
   });
 
   it("shows a zero as a score, not as blank", () => {
-    expect(countingFinalResult({ bestScore: 0, passed: false }, undefined)).toMatchObject({ score: 0 });
+    expect(countingFinalResult(current(0, false), undefined)).toMatchObject({ score: 0 });
   });
 });

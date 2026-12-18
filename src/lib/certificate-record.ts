@@ -34,7 +34,9 @@ async function loadEnrollment(employeeId: string, courseId: string) {
             where: { status: "ACTIVE" },
             include: {
               attempts: {
-                where: { employeeId, status: "SUBMITTED", passed: true },
+                // The LAST submitted attempt decides, so a retest the admin allowed replaces an earlier pass.
+                where: { employeeId, status: "SUBMITTED" },
+                orderBy: [{ submittedAt: "desc" }, { startedAt: "desc" }],
                 take: 1,
               },
             },
@@ -81,7 +83,7 @@ async function evaluate(enrollment: LoadedEnrollment, employeeId: string, course
   const superseded = supersededQuizIds(enrollment.course.assessments, enrollment.course.contents.length);
   const requiredAssessments = enrollment.course.assessments.filter((assessment) => !superseded.has(assessment.id));
   const hasActiveAssessment = requiredAssessments.length > 0;
-  const hasPassedAssessment = hasActiveAssessment && requiredAssessments.every((assessment) => assessment.attempts.length > 0);
+  const hasPassedAssessment = hasActiveAssessment && requiredAssessments.every((assessment) => assessment.attempts[0]?.passed);
 
   // The course's own conditions, when an admin has set them: each part at its pass mark, and the total.
   const grade = (await loadCourseGrades(courseId, [employeeId]))?.byEmployee.get(employeeId)?.grade ?? null;

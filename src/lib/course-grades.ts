@@ -64,8 +64,9 @@ export type CourseGrades = {
  * Every listed learner's course result, or null when the course has no
  * weighted scheme yet.
  *
- * Scores are each learner's BEST submitted attempt on a module's quiz (or on
- * the final), across EVERY version of it. Uploading a new version of a quiz
+ * Scores are each learner's LAST submitted attempt on a module's quiz (or on
+ * the final), across EVERY version of it: when a test is taken again (an admin
+ * allows another attempt) the new result replaces the old, even if the old was higher. Uploading a new version of a quiz
  * retires the old one, but what learners scored on it is still theirs: a result
  * that dropped it would show blanks for people who had passed. The certificate
  * uses the same figures, so a result and a certificate never disagree.
@@ -75,21 +76,22 @@ export async function loadCourseGrades(courseId: string, employeeIds: string[]):
   const scheme = schemeFromRow(grading);
   if (!scheme) return null;
 
-  const [modules, assessments, bestAttempts, evaluations] = await Promise.all([
+  const [modules, assessments, submitted, evaluations] = await Promise.all([
     courseModules(courseId),
     db.assessment.findMany({
       where: { courseId, status: SAT_VERSIONS },
       select: { id: true, kind: true, courseContentId: true },
     }),
     employeeIds.length
-      ? db.assessmentAttempt.groupBy({
-        by: ["assessmentId", "employeeId"],
+      ? db.assessmentAttempt.findMany({
         where: {
           status: "SUBMITTED",
           employeeId: { in: employeeIds },
           assessment: { courseId, status: SAT_VERSIONS },
         },
-        _max: { scorePercent: true },
+        select: { assessmentId: true, employeeId: true, scorePercent: true },
+        // Oldest first, so the last one written below is the latest.
+        orderBy: [{ submittedAt: "asc" }, { startedAt: "asc" }],
       })
       : Promise.resolve([]),
     employeeIds.length
@@ -100,15 +102,14 @@ export async function loadCourseGrades(courseId: string, employeeIds: string[]):
   const assessmentById = new Map(assessments.map((assessment) => [assessment.id, assessment]));
   const moduleScores = new Map<string, Record<string, number>>();
   const finalScores = new Map<string, number>();
-  for (const row of bestAttempts) {
+  for (const row of submitted) {
     const assessment = assessmentById.get(row.assessmentId);
-    const score = row._max.scorePercent;
-    if (!assessment || score === null) continue;
+    if (!assessment) continue;
     if (assessment.kind === AssessmentKind.FINAL) {
-      finalScores.set(row.employeeId, Math.max(finalScores.get(row.employeeId) ?? 0, score));
+      finalScores.set(row.employeeId, row.scorePercent);
     } else if (assessment.courseContentId) {
       const scores = moduleScores.get(row.employeeId) ?? {};
-      scores[assessment.courseContentId] = Math.max(scores[assessment.courseContentId] ?? 0, score);
+      scores[assessment.courseContentId] = row.scorePercent;
       moduleScores.set(row.employeeId, scores);
     }
   }
