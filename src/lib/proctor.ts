@@ -1,0 +1,206 @@
+import "server-only";
+import { env } from "@/lib/env";
+import { fetchMasterByCodes, masterConfigured } from "@/lib/master";
+
+/**
+ * LMS's side of the proctor service (rdc-proctor, hr.rdcc.ai/proctor).
+ *
+ * The service keeps everything about faces: the test photos, which tests are proctored, every session and its
+ * timeline. LMS keeps none of it in its own database. It talks to the service over the private Docker network
+ * with its own key; the phone talks to it directly, with a token that is good for one attempt only.
+ */
+
+export const PROCTOR_APP_NAME = "lms";
+
+/** Both set, and the key long enough to be a real one (the service ignores keys under 24 characters). */
+export function proctorConfigured() {
+  return Boolean(env.PROCTOR_URL && env.PROCTOR_API_KEY && env.PROCTOR_API_KEY.length >= 24);
+}
+
+export class ProctorError extends Error {
+  constructor(message: string, readonly status: number, readonly body: unknown = null) {
+    super(message);
+  }
+}
+
+async function call<T>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
+  if (!proctorConfigured()) throw new ProctorError("Proctoring is not set up on this server.", 503);
+  const { json, ...rest } = init;
+  const response = await fetch(`${env.PROCTOR_URL!.replace(/\/$/, "")}${path}`, {
+    ...rest,
+    method: rest.method ?? (json === undefined ? "GET" : "POST"),
+    headers: { "X-Proctor-Key": env.PROCTOR_API_KEY!, ...(json === undefined ? {} : { "Content-Type": "application/json" }), ...rest.headers },
+    body: json === undefined ? rest.body : JSON.stringify(json),
+    cache: "no-store",
+    signal: rest.signal ?? AbortSignal.timeout(20_000),
+  });
+  const body = await response.json().catch(() => null) as T | null;
+  if (!response.ok) throw new ProctorError((body as { error?: string } | null)?.error ?? `Proctor service answered ${response.status}`, response.status, body);
+  return body as T;
+}
+
+// ── tests ──
+
+/** The assessment ids that are proctored. An unreachable service means none are: tests are never blocked by it. */
+export async function proctoredAssessmentIds(): Promise<Set<string>> {
+  if (!proctorConfigured()) return new Set();
+  try {
+    return new Set((await call<{ proctored: string[] }>("/api/app/tests")).proctored);
+  } catch (error) {
+    console.error("[proctor] could not read proctored tests:", error instanceof Error ? error.message : error);
+    return new Set();
+  }
+}
+
+export async function isProctored(assessmentId: string) {
+  return (await proctoredAssessmentIds()).has(assessmentId);
+}
+
+export function setProctored(assessmentId: string, proctored: boolean, by: string) {
+  return call(`/api/app/tests/${encodeURIComponent(assessmentId)}`, { method: "PUT", json: { proctored, by } });
+}
+
+export type ProctorConfig = { mode: "watch" | "enforce"; threshold: number };
+
+export function proctorConfig() {
+  return call<ProctorConfig>("/api/app/config");
+}
+
+export function setProctorConfig(config: ProctorConfig, by: string) {
+  return call<ProctorConfig>("/api/app/config", { method: "PUT", json: { ...config, by } });
+}
+
+// ── test photos (the service calls them references) ──
+
+export type ProctorRef = {
+  id: string;
+  person_id: string;
+  name: string | null;
+  email: string | null;
+  approver_email: string | null;
+  status: "pending" | "approved" | "rejected" | "replaced" | "unverified";
+  duplicates: Array<{ person_id: string; name: string | null; score: number }>;
+  decided_by: string | null;
+  decided_at: string | null;
+  reason: string | null;
+  created_at: string;
+};
+
+export function listRefs(filter: { id?: string; personId?: string; status?: string; approverEmail?: string; limit?: number } = {}) {
+  const params = new URLSearchParams();
+  if (filter.id) params.set("id", filter.id);
+  if (filter.personId) params.set("person_id", filter.personId);
+  if (filter.status) params.set("status", filter.status);
+  if (filter.approverEmail) params.set("approver_email", filter.approverEmail);
+  if (filter.limit) params.set("limit", String(filter.limit));
+  return call<{ refs: ProctorRef[] }>(`/api/app/refs?${params}`).then((data) => data.refs);
+}
+
+export type RefImages = { straight: string; turn_a: string; turn_b: string };
+
+export function createRef(person: { code: string; name: string; email: string; approverEmail: string | null }, images: RefImages) {
+  return call<{ ok: true; id: string; duplicates: ProctorRef["duplicates"] }>("/api/app/refs", {
+    json: { person_id: person.code, kind: "employee", name: person.name, email: person.email, approver_email: person.approverEmail, ...images },
+    signal: AbortSignal.timeout(30_000),
+  });
+}
+
+export function decideRef(refId: string, decision: "approve" | "reject", by: string, reason?: string) {
+  return call(`/api/app/refs/${encodeURIComponent(refId)}/decide`, { json: { decision, by, reason } });
+}
+
+/**
+ * Who approves a person's test photo: their reporting manager, found through the employee master. Null when the
+ * master has no manager (or no e-mail for them); an LMS admin approves those.
+ */
+export async function approverEmailFor(employeeCode: string): Promise<string | null> {
+  if (!masterConfigured()) return null;
+  try {
+    const self = (await fetchMasterByCodes([employeeCode])).get(employeeCode);
+    const managerCode = self?.reporting_manager_code?.trim();
+    if (!managerCode || managerCode.toUpperCase() === employeeCode.toUpperCase()) return null;
+    const manager = (await fetchMasterByCodes([managerCode])).get(managerCode);
+    return manager?.official_email_id?.trim().toLowerCase() || null;
+  } catch (error) {
+    console.error("[proctor] reporting manager lookup failed:", error instanceof Error ? error.message : error);
+    return null;
+  }
+}
+
+// ── sessions ──
+
+export type SessionGrant = { session_id: string; token: string; status: string; mode: string; has_reference: boolean };
+
+export function openSession(attempt: { id: string; title: string }, person: { code: string; name: string; email: string }) {
+  return call<SessionGrant>("/api/app/sessions", {
+    json: { test_id: attempt.id, test_name: attempt.title, person_id: person.code, kind: "employee", name: person.name, email: person.email },
+  });
+}
+
+/** Best effort: a submitted test is never held back because the proctor did not answer. */
+export async function finishSession(attemptId: string) {
+  if (!proctorConfigured()) return;
+  try {
+    await call("/api/app/sessions/finish", { json: { test_id: attemptId }, signal: AbortSignal.timeout(5_000) });
+  } catch (error) {
+    console.error("[proctor] finish failed:", error instanceof Error ? error.message : error);
+  }
+}
+
+export type SessionRow = {
+  id: string; test_id: string; test_name: string | null; person_id: string; name: string | null; email: string | null;
+  mode: string; status: string; colour: "green" | "amber" | "red"; would_end: string | null; end_reason: string | null;
+  created_at: string; started_at: string | null; ended_at: string | null; last_seen_at: string | null; flags: string[] | null;
+};
+
+export function listSessions(limit = 200) {
+  return call<{ sessions: SessionRow[] }>(`/api/app/sessions?limit=${limit}`).then((data) => data.sessions);
+}
+
+export type SessionDetail = {
+  session: SessionRow & { reference_id: string | null; threshold: number };
+  frames: Array<{ id: number; at: string; trigger: string; face_count: number; score: number | null; yaw: number | null; decision: string; has_image: boolean }>;
+  events: Array<{ at: string; type: string; detail: Record<string, unknown> }>;
+  consent: { notice_version: string; accepted_at: string } | null;
+};
+
+export function sessionDetail(sessionId: string) {
+  return call<SessionDetail>(`/api/app/sessions/${encodeURIComponent(sessionId)}`);
+}
+
+/** A face image, fetched for one named viewer (the service logs every view). */
+export async function proctorImage(kind: "ref" | "frame", id: string, viewer: string) {
+  if (!proctorConfigured()) throw new ProctorError("Proctoring is not set up on this server.", 503);
+  const path = kind === "ref" ? `/api/app/refs/${encodeURIComponent(id)}/image` : `/api/app/frames/${encodeURIComponent(id)}/image`;
+  const response = await fetch(`${env.PROCTOR_URL!.replace(/\/$/, "")}${path}?viewer=${encodeURIComponent(viewer)}`, {
+    headers: { "X-Proctor-Key": env.PROCTOR_API_KEY! },
+    cache: "no-store",
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) throw new ProctorError(`Image not available (${response.status})`, response.status);
+  return response.arrayBuffer();
+}
+
+/** Words for the codes the service uses. */
+export const REASON_WORDS: Record<string, string> = {
+  second_person: "Another person at the phone",
+  identity_mismatch: "Face did not match, twice",
+  reselfie_missed: "Did not take the asked-for selfie",
+  app_switch: "Left the test twice (over 5 s each)",
+  left_test: "Left the test once (over 5 s)",
+  camera_off: "Camera off for over 30 s",
+  offline_too_long: "Offline for over 2 minutes",
+  liveness_failed: "Head-turn check failed 3 times",
+  start_mismatch: "Start selfie did not match the test photo",
+  no_reference: "No approved test photo",
+  no_face_twice: "Out of camera for over 30 s, twice",
+};
+
+export const REF_ISSUE_WORDS: Record<string, string> = {
+  no_face: "No face was found. Face the camera in good light.",
+  more_than_one_face: "More than one face was in the picture. Only you should be in the frame.",
+  too_far: "Your face is too small. Hold the phone closer.",
+  blurred: "The picture is blurred. Hold the phone still, in good light.",
+  not_facing: "Look straight at the camera for the first picture.",
+  turn: "The head turn did not come through. Turn your head a little left, then right, when asked.",
+};

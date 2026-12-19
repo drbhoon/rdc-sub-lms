@@ -26,6 +26,8 @@ export interface MasterEmployee {
   official_email_id: string | null;
   contact_number: string | null;
   manager_name: string | null;
+  /** ZingHR ReportingManagerCode (Truein Manager ID for off roll). Older portals leave it out. */
+  reporting_manager_code?: string | null;
   source: string | null;
   /** Joined in by the portal, so an import needs no second call per person. */
   person_id: string | null;

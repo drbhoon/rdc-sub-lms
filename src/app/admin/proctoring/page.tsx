@@ -1,0 +1,97 @@
+import { ScanFace } from "lucide-react";
+import { UserRole } from "@prisma/client";
+import { setAssessmentProctored, setProctorThreshold } from "@/actions/proctor";
+import { AdminHero } from "@/components/admin-ui";
+import { withBase } from "@/lib/base-path";
+import { db } from "@/lib/db";
+import { formatIst } from "@/lib/ist";
+import { listRefs, listSessions, proctorConfig, proctorConfigured, proctoredAssessmentIds, REASON_WORDS, type ProctorConfig, type SessionRow } from "@/lib/proctor";
+import { hasRole, requireRole } from "@/lib/session";
+
+/** Proctoring for LMS tests: which tests are proctored, photos waiting, and every proctored sitting. */
+export default async function ProctoringAdminPage() {
+  const user = await requireRole(UserRole.ADMIN);
+  if (!proctorConfigured()) {
+    return <main className="container">
+      <AdminHero icon={ScanFace} title="Proctoring" subtitle="Camera checks during tests." />
+      <section className="card"><p>Proctoring is not set up on this server: PROCTOR_URL and PROCTOR_API_KEY are not set.</p></section>
+    </main>;
+  }
+
+  let config: ProctorConfig | null = null;
+  let sessions: SessionRow[] = [];
+  let waiting = 0;
+  let proctored = new Set<string>();
+  let failed = false;
+  try {
+    [config, sessions, waiting, proctored] = await Promise.all([
+      proctorConfig(),
+      listSessions(200),
+      listRefs({ status: "pending", limit: 1000 }).then((r) => r.length),
+      proctoredAssessmentIds(),
+    ]);
+  } catch {
+    failed = true;
+  }
+  const assessments = await db.assessment.findMany({
+    where: { status: "ACTIVE", course: { status: "PUBLISHED" } },
+    select: { id: true, title: true, kind: true, version: true, course: { select: { title: true } } },
+    orderBy: [{ course: { title: "asc" } }, { kind: "desc" }, { title: "asc" }],
+  });
+  const superAdmin = hasRole(user, "SUPER_ADMIN");
+
+  return <main className="container">
+    <AdminHero icon={ScanFace} title="Proctoring" subtitle="Camera checks during tests: the right person, alone, staying on the test." />
+    {failed && <p className="notice">The proctoring service did not answer. Please try again in a minute.</p>}
+
+    <section className="card">
+      <h2>How it runs now</h2>
+      <p><strong>Watch only.</strong> Every check is made and recorded, and the person sees the warnings, but nothing stops a test. A sitting that would have been stopped shows red below with the reason.</p>
+      <p className="muted">Stopping tests for real comes after the threshold is set from these first results, together with holding a stopped test&apos;s answers until an admin reviews it.</p>
+      {config && <form action={setProctorThreshold} className="picker-tools">
+        <label>Match threshold<br /><input type="number" name="threshold" step="0.01" min="0.2" max="0.8" defaultValue={config.threshold.toFixed(3)} disabled={!superAdmin} /></label>
+        {superAdmin && <button type="submit" className="secondary">Save threshold</button>}
+        <span className="muted">Scores at or above this count as the same person. OpenCV&apos;s published value is 0.363.</span>
+      </form>}
+      <p><a href={withBase("/learn/test-photo/approvals")}>Test photos waiting for approval: {waiting}</a></p>
+    </section>
+
+    <section className="card">
+      <h2>Proctored tests</h2>
+      <p className="muted">Live tests only. Switching one on affects attempts started after that.</p>
+      <div className="table-wrap"><table>
+        <thead><tr><th>Course</th><th>Test</th><th>Proctored</th></tr></thead>
+        <tbody>{assessments.map((a) => {
+          const on = proctored.has(a.id);
+          return <tr key={a.id}>
+            <td>{a.course.title}</td>
+            <td>{a.title} <span className="muted">{a.kind === "FINAL" ? "Final" : "Module"} v{a.version}</span></td>
+            <td><form action={setAssessmentProctored}>
+              <input type="hidden" name="assessmentId" value={a.id} />
+              <input type="hidden" name="proctored" value={on ? "off" : "on"} />
+              <button type="submit" className={on ? "" : "secondary"} disabled={failed}>{on ? "On: switch off" : "Off: switch on"}</button>
+            </form></td>
+          </tr>;
+        })}</tbody>
+      </table></div>
+      {assessments.length === 0 && <p>No live tests.</p>}
+    </section>
+
+    <section className="card">
+      <h2>Proctored sittings</h2>
+      <div className="table-wrap"><table>
+        <thead><tr><th></th><th>Person</th><th>Test</th><th>Started</th><th>State</th><th>Notes</th></tr></thead>
+        <tbody>{sessions.map((s) => <tr key={s.id}>
+          <td><span className={`proctor-dot ${s.colour}`} title={s.colour} /></td>
+          <td><a href={withBase(`/admin/proctoring/${s.id}`)}><strong>{s.name ?? "-"}</strong></a><br /><span className="muted">{s.person_id}</span></td>
+          <td>{s.test_name ?? "-"}</td>
+          <td>{s.started_at ? formatIst(new Date(s.started_at)) : <span className="muted">not started</span>}</td>
+          <td>{s.status}{s.mode === "watch" ? <span className="muted"> (watch)</span> : null}</td>
+          <td>{s.would_end ? <strong>Would have stopped: {REASON_WORDS[s.would_end] ?? s.would_end}</strong> : null}
+            {(s.flags ?? []).filter((f) => f !== s.would_end).map((f) => <div key={f} className="muted">{REASON_WORDS[f] ?? f}</div>)}</td>
+        </tr>)}</tbody>
+      </table></div>
+      {!failed && sessions.length === 0 && <p>No proctored sittings yet.</p>}
+    </section>
+  </main>;
+}

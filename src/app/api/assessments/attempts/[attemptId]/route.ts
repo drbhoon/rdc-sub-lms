@@ -1,6 +1,7 @@
 import { revalidatePath } from "next/cache";
 import { saveDraft, submitAttempt } from "@/lib/assessment-attempts";
 import { readDraft } from "@/lib/assessment-draft";
+import { finishSession } from "@/lib/proctor";
 import { currentUser } from "@/lib/session";
 
 /**
@@ -44,6 +45,8 @@ export async function POST(request: Request, context: { params: Promise<{ attemp
   const outcome = await submitAttempt(input.attemptId, input.employeeId, input.answers);
   if (!outcome) return json({ message: "Assessment attempt not found." }, 404);
   revalidatePath(`/learn/courses/${outcome.courseId}`);
+  // A proctored attempt's session ends with it (does nothing if it was not proctored).
+  if (!outcome.already) await finishSession(input.attemptId);
   const message = outcome.already ? "This attempt has already been submitted." : outcome.passed ? `Passed with ${outcome.scorePercent}%.` : `Submitted with ${outcome.scorePercent}%.`;
   return json({ message, scorePercent: outcome.scorePercent, passed: outcome.passed });
 }

@@ -6,6 +6,9 @@ import { readDraft } from "@/lib/assessment-draft";
 import { selectAttemptQuestions } from "@/lib/assessment-selection";
 import { secondsLeft } from "@/lib/final-sitting";
 import { requireUser } from "@/lib/session";
+import { ProctoredTest } from "@/components/proctor-client";
+import { env } from "@/lib/env";
+import { isProctored, openSession, proctorConfigured, type SessionGrant } from "@/lib/proctor";
 
 export default async function AssessmentAttemptPage({ params }: { params: Promise<{ id: string; attemptId: string }> }) {
   const user = await requireUser();
@@ -29,10 +32,20 @@ export default async function AssessmentAttemptPage({ params }: { params: Promis
     attempt.assessment.shuffleQuestions,
   );
 
-  return <main className="container">
-    <span className="badge">MCQ Assessment</span>
-    <h1>{attempt.assessment.title}</h1>
-    <AssessmentPlayer
+  // A proctored test: the proctor service opens (or, on a reload, reopens) a session for this attempt. Watch mode
+  // never keeps anyone from a test, so if the service cannot be reached the test simply goes ahead unwatched.
+  let proctor: SessionGrant | null = null;
+  let proctorDown = false;
+  if (proctorConfigured() && !user.viewingAs && await isProctored(attempt.assessment.id)) {
+    try {
+      proctor = await openSession({ id: attempt.id, title: attempt.assessment.title }, { code: user.employee?.employeeCode ?? user.employeeId, name: user.employee?.name ?? user.email, email: user.email });
+    } catch (error) {
+      proctorDown = true;
+      console.error("[proctor] could not open a session:", error instanceof Error ? error.message : error);
+    }
+  }
+
+  const player = <AssessmentPlayer
       attemptId={attempt.id}
       // Answers picked before a reload or a failed submit come back with the page.
       savedAnswers={readDraft(attempt.draftAnswers)}
@@ -47,6 +60,15 @@ export default async function AssessmentAttemptPage({ params }: { params: Promis
         questionText: question.questionText,
         options: { A: question.optionA, B: question.optionB, C: question.optionC, D: question.optionD },
       }))}
-    />
+    />;
+
+  return <main className="container">
+    <span className="badge">MCQ Assessment</span>
+    {proctor && <span className="badge">Proctored</span>}
+    <h1>{attempt.assessment.title}</h1>
+    {proctorDown && <p className="notice">This test is proctored, but the camera check could not start just now. Go ahead with the test.</p>}
+    {proctor
+      ? <ProctoredTest base={env.PROCTOR_PUBLIC_PATH} sessionId={proctor.session_id} token={proctor.token} watchOnly={proctor.mode === "watch"}>{player}</ProctoredTest>
+      : player}
   </main>;
 }

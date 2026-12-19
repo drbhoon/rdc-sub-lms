@@ -6,6 +6,7 @@ import { supervisingCount } from "@/lib/kaushal-sittings";
 import { currentUser, hasRole, needsPhoto } from "@/lib/session";
 import { AppNav, type NavItem } from "@/components/app-nav";
 import { withBase } from "@/lib/base-path";
+import { proctorConfigured } from "@/lib/proctor";
 import { ViewOnlyGuard } from "@/components/view-only-guard";
 
 // Bundled with the app rather than fetched from Google at build or run time.
@@ -40,11 +41,14 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
       { href: "/admin/assessments/ops", label: "Operational Trainee Report", heading: "Assessments" },
       { href: "/admin/assessments/sales", label: "Sales Trainee Report" },
     );
+    if (proctorConfigured()) navItems.push({ href: "/admin/proctoring", label: "Proctoring" });
   }
   if (user && hasRole(user, "TEACHER")) navItems.push({ href: "/teacher/courses", label: "Teacher" });
   if (user && hasRole(user, "LEARNER")) {
     navItems.push({ href: "/learn/courses", label: "My courses" });
   }
+  // The face proctored tests compare against; the page also leads a manager to the photos they approve.
+  if (user?.employee && proctorConfigured()) navItems.push({ href: "/learn/test-photo", label: "Test photo" });
   // Only for a manager who has been chosen to supervise a Kaushal test.
   if (user?.employeeId && await supervisingCount(user.employeeId)) navItems.push({ href: "/learn/supervise", label: "Supervise tests" });
   // The reels items sit together at the bottom of the list: watch (everyone who signs in), upload (with an employee

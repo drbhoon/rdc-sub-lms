@@ -1,0 +1,85 @@
+import { notFound } from "next/navigation";
+import { ScanFace } from "lucide-react";
+import { UserRole } from "@prisma/client";
+import { AdminHero } from "@/components/admin-ui";
+import { withBase } from "@/lib/base-path";
+import { formatIst } from "@/lib/ist";
+import { ProctorError, REASON_WORDS, sessionDetail, type SessionDetail } from "@/lib/proctor";
+import { requireRole } from "@/lib/session";
+
+// To the second: a timeline is read second by second.
+const clock = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "numeric", minute: "2-digit", second: "2-digit", hour12: true });
+const at = (value: string) => clock.format(new Date(value));
+
+const TRIGGER_WORDS: Record<string, string> = {
+  start: "Start selfie", turn_a: "Head turn 1", turn_b: "Head turn 2", random: "Random check", reselfie: "Re-selfie", second_person: "Second person",
+};
+
+const EVENT_WORDS: Record<string, string> = {
+  started: "Started", match: "Face matched", mismatch: "Face did not match", start_mismatch: "Start selfie did not match",
+  liveness_failed: "Head-turn check failed", would_block: "Would have been blocked", blocked: "Blocked",
+  would_end: "Would have been stopped", ended: "Stopped", app_switch: "Left the test", app_switch_short: "Left the test briefly",
+  camera_off: "Camera off", camera_off_short: "Camera off briefly", offline: "Offline", offline_short: "Offline briefly",
+  no_face: "No face in view", no_face_long: "No face for over 30 s", second_person: "Second person", reselfie_missed: "Re-selfie not taken",
+  finished: "Test submitted",
+};
+
+function detailText(detail: Record<string, unknown>) {
+  const parts: string[] = [];
+  if (typeof detail.trigger === "string") parts.push(TRIGGER_WORDS[detail.trigger] ?? detail.trigger);
+  if ("score" in detail && detail.score === null) parts.push("no face in the photo");
+  if (typeof detail.try === "number") parts.push(`try ${detail.try}`);
+  if (typeof detail.flagged === "string") parts.push(`flagged: ${REASON_WORDS[detail.flagged] ?? detail.flagged}`);
+  if (typeof detail.ms === "number") parts.push(`${(detail.ms / 1000).toFixed(1)} s`);
+  if (typeof detail.score === "number") parts.push(`score ${detail.score.toFixed(3)}`);
+  if (typeof detail.count === "number") parts.push(`#${detail.count}`);
+  if (typeof detail.faces === "number") parts.push(`${detail.faces} faces`);
+  if (typeof detail.seconds === "number") parts.push(`${detail.seconds} s`);
+  if (typeof detail.reason === "string") parts.push(REASON_WORDS[detail.reason] ?? detail.reason);
+  return parts.join(", ");
+}
+
+export default async function ProctorSessionPage({ params }: { params: Promise<{ sessionId: string }> }) {
+  await requireRole(UserRole.ADMIN);
+  const { sessionId } = await params;
+  if (!/^[0-9a-f-]{36}$/i.test(sessionId)) notFound();
+  let data: SessionDetail;
+  try {
+    data = await sessionDetail(sessionId);
+  } catch (error) {
+    if (error instanceof ProctorError && error.status === 404) notFound();
+    return <main className="container"><p className="notice">The proctoring service did not answer. Please try again in a minute.</p></main>;
+  }
+  const s = data.session;
+
+  return <main className="container">
+    <AdminHero icon={ScanFace} title={s.name ?? s.person_id} subtitle={`${s.test_name ?? "Test"} · ${s.person_id}`} />
+    <section className="card">
+      <p><span className={`proctor-dot ${s.colour}`} /> <strong>{s.status}</strong> {s.mode === "watch" && <span className="muted">(watch only: nothing was stopped)</span>}</p>
+      {s.would_end && <p><strong>Would have been stopped:</strong> {REASON_WORDS[s.would_end] ?? s.would_end}</p>}
+      {s.end_reason && <p><strong>Stopped:</strong> {REASON_WORDS[s.end_reason] ?? s.end_reason}</p>}
+      {(s.flags ?? []).length > 0 && <p>Flags: {(s.flags ?? []).map((f) => REASON_WORDS[f] ?? f).join("; ")}</p>}
+      <p className="muted">Started {s.started_at ? formatIst(new Date(s.started_at)) : "-"}; ended {s.ended_at ? formatIst(new Date(s.ended_at)) : "-"}. Threshold {s.threshold.toFixed(3)}. {data.consent ? `Consent given ${formatIst(new Date(data.consent.accepted_at))} (notice ${data.consent.notice_version}).` : "No consent recorded."} {s.reference_id ? "" : "No approved test photo: compared with the start selfie."}</p>
+      <p><a href={withBase("/admin/proctoring")}>Back to proctoring</a></p>
+    </section>
+    <section className="card">
+      <h2>Photos</h2>
+      {s.reference_id && <div className="proctor-row"><img className="proctor-photo" src={withBase(`/api/proctor/image?ref=${s.reference_id}`)} alt="Approved test photo" /><div><strong>Approved test photo</strong><p className="muted">What each photo below is compared with.</p></div></div>}
+      <div className="proctor-frames">
+        {data.frames.map((f) => <figure key={f.id}>
+          {f.has_image ? <img src={withBase(`/api/proctor/image?frame=${f.id}`)} alt={TRIGGER_WORDS[f.trigger] ?? f.trigger} loading="lazy" /> : <div className="proctor-photo" />}
+          <figcaption><strong>{TRIGGER_WORDS[f.trigger] ?? f.trigger}</strong><br />{at(f.at)}<br />
+            {f.score != null ? `score ${f.score.toFixed(3)}` : "no score"} · {f.face_count} face{f.face_count === 1 ? "" : "s"}</figcaption>
+        </figure>)}
+      </div>
+      {data.frames.length === 0 && <p>No photos.</p>}
+    </section>
+    <section className="card">
+      <h2>Timeline</h2>
+      <div className="table-wrap"><table>
+        <thead><tr><th>Time</th><th>What</th><th>Detail</th></tr></thead>
+        <tbody>{data.events.map((e, i) => <tr key={i}><td>{at(e.at)}</td><td>{EVENT_WORDS[e.type] ?? e.type}</td><td>{detailText(e.detail)}</td></tr>)}</tbody>
+      </table></div>
+    </section>
+  </main>;
+}

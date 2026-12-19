@@ -49,6 +49,12 @@ const schema = z.object({
   REMINDER_TIME_IST: z.string().optional(),
   MASTER_SYNC_TIME_IST: z.string().optional(),
   RAILWAY_ENVIRONMENT: z.string().optional(),
+  // The proctor service (rdc-proctor). PROCTOR_URL is its private address on the Docker network and PROCTOR_API_KEY
+  // this app's key there; with either unset, no test is proctored and the proctoring pages say so.
+  // PROCTOR_PUBLIC_PATH is where the phone reaches it: the same site's /proctor on hr.rdcc.ai.
+  PROCTOR_URL: z.string().url().optional(),
+  PROCTOR_API_KEY: z.string().optional(),
+  PROCTOR_PUBLIC_PATH: z.string().default("/proctor"),
 });
 
 /**
