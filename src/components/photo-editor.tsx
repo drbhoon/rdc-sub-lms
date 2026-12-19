@@ -8,8 +8,13 @@ import { withBase } from "@/lib/base-path";
  * The browser crops the picture to a square; the server draws it again as a
  * 320x320 WebP. The first save locks it: after that only an administrator can
  * allow a change.
+ *
+ * "Take a photo": a phone opens its own camera app (the `capture` attribute).
+ * A computer ignores that attribute and would only show a file picker, so
+ * there the page opens the camera itself (getUserMedia) and takes the frame.
  */
 const SIZE = 320;
+const PHONE = /Android|iPhone|iPad|iPod|Mobile/i;
 
 type Picture = CanvasImageSource & { width: number; height: number };
 
@@ -21,6 +26,51 @@ export function PhotoEditor({ existing, stamp }: { existing: boolean; stamp: num
   const [y, setY] = useState(0);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [live, setLive] = useState(false);
+  const video = useRef<HTMLVideoElement>(null);
+  const camera = useRef<HTMLInputElement>(null);
+  const stream = useRef<MediaStream | null>(null);
+
+  function stopCamera() {
+    stream.current?.getTracks().forEach((track) => track.stop());
+    stream.current = null;
+    setLive(false);
+  }
+  // The camera light goes off when the person leaves the page.
+  useEffect(() => () => stream.current?.getTracks().forEach((track) => track.stop()), []);
+  // The preview element only exists once `live` is set, so the stream is attached after that render.
+  useEffect(() => {
+    if (live && video.current && stream.current) video.current.srcObject = stream.current;
+  }, [live]);
+
+  async function takePhoto() {
+    setError("");
+    // A phone: its own camera app does it better than a web page can.
+    if (PHONE.test(navigator.userAgent) || !navigator.mediaDevices?.getUserMedia) return camera.current?.click();
+    try {
+      stream.current = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 960 } }, audio: false });
+      setLive(true);
+    } catch (failure) {
+      const name = (failure as DOMException).name;
+      setError(name === "NotAllowedError" || name === "SecurityError"
+        ? "The camera is blocked. Click the camera or lock icon beside the address, allow the camera for this site, then try again. Or choose a photo from your computer."
+        : name === "NotFoundError" || name === "OverconstrainedError"
+          ? "No camera was found on this computer. Choose a photo from your computer instead."
+          : "The camera could not be started (is another program using it?). Choose a photo from your computer instead.");
+    }
+  }
+
+  async function capture() {
+    const element = video.current;
+    if (!element || !element.videoWidth) return;
+    const frame = document.createElement("canvas");
+    frame.width = element.videoWidth;
+    frame.height = element.videoHeight;
+    frame.getContext("2d")!.drawImage(element, 0, 0);
+    stopCamera();
+    setZoom(1); setX(0); setY(0);
+    setPicture(await createImageBitmap(frame));
+  }
 
   // Start from the photo already saved, when an administrator has opened it for a change.
   useEffect(() => {
@@ -79,19 +129,26 @@ export function PhotoEditor({ existing, stamp }: { existing: boolean; stamp: num
 
   return <form className="photo-form" onSubmit={(event) => { event.preventDefault(); void save(); }}>
     <div className="photo-pick">
-      {/* The camera button shows on a phone or tablet only (globals.css); a computer chooses a file. */}
-      <label className="button phone-only">Take a photo<input type="file" accept="image/*" capture="user" onChange={(event) => void choose(event.target.files?.[0])} /></label>
+      <button type="button" disabled={live} onClick={() => void takePhoto()}>Take a photo</button>
+      <input ref={camera} className="photo-hidden" type="file" accept="image/*" capture="user" tabIndex={-1} aria-hidden="true" onChange={(event) => void choose(event.target.files?.[0])} />
       <label className="button secondary">Choose a photo
         <input type="file" accept="image/jpeg,image/png,image/webp,image/*" onChange={(event) => void choose(event.target.files?.[0])} />
       </label>
     </div>
-    <canvas ref={canvas} width={SIZE} height={SIZE} aria-label="Photo preview" />
+    {live && <div className="photo-live">
+      <video ref={video} autoPlay playsInline muted aria-label="Camera preview" />
+      <div className="button-row">
+        <button type="button" onClick={() => void capture()}>Capture</button>
+        <button type="button" className="secondary" onClick={stopCamera}>Cancel</button>
+      </div>
+    </div>}
+    <canvas ref={canvas} width={SIZE} height={SIZE} aria-label="Photo preview" hidden={live} />
     {picture && <div className="photo-fit">
       <label>Zoom<input type="range" min={1} max={3} step={0.02} value={zoom} onChange={(event) => setZoom(Number(event.target.value))} /></label>
       <label>Left and right<input type="range" min={-100} max={100} value={x} onChange={(event) => setX(Number(event.target.value))} /></label>
       <label>Up and down<input type="range" min={-100} max={100} value={y} onChange={(event) => setY(Number(event.target.value))} /></label>
     </div>}
     {error && <p role="alert" className="error">{error}</p>}
-    <div className="button-row"><button type="submit" disabled={!picture || busy}>{busy ? "Saving…" : "Save photo"}</button></div>
+    <div className="button-row"><button type="submit" disabled={!picture || busy || live}>{busy ? "Saving…" : "Save photo"}</button></div>
   </form>;
 }

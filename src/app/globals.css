@@ -859,5 +859,6 @@ table[data-xl] th[data-sort="desc"]::after { content:"\25BC"; color:#1d4ed8; }
 .photo-admin img, .photo-admin .photo-none { width:96px; height:96px; border-radius:50%; object-fit:cover; border:3px solid var(--gold, #f2b632); flex:none; }
 .photo-admin .photo-none { display:grid; place-items:center; background:#eef0f2; color:#64748b; font-size:2rem; font-weight:800; }
 .photo-admin h2 { margin:0 0 .3rem; }
-.photo-pick .phone-only { display:none; }
-@media (pointer:coarse) { .photo-pick .phone-only { display:inline-flex; } }
+.photo-hidden { position:absolute; width:1px; height:1px; opacity:0; pointer-events:none; }
+.photo-live { display:grid; gap:.6rem; }
+.photo-live video { width:100%; max-height:20rem; border-radius:14px; background:#000; object-fit:cover; transform:scaleX(-1); }
