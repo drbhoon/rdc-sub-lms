@@ -49,7 +49,9 @@ async function reelForManager(reelId: string) {
 export async function setReelActive(formData: FormData): Promise<void> {
   const found = await reelForManager(String(formData.get("reelId") ?? ""));
   if (!found) return;
-  await db.courseReel.update({ where: { id: found.reel.id }, data: { isActive: formData.get("active") === "1" } });
+  const active = formData.get("active") === "1";
+  await db.courseReel.update({ where: { id: found.reel.id }, data: { isActive: active } });
+  await audit(found.actor.id, active ? "REEL_SHOWN" : "REEL_HIDDEN", "CourseReel", found.reel.id, { title: found.reel.title });
   revalidateCourse(found.reel.courseId);
 }
 

@@ -481,12 +481,20 @@ model ProcessingJob {
   @@index([status, createdAt])
 }
 
+/// What staff did, and who did it. Kept for 7 days only (pruneActivityLog, run by
+/// the worker once a day), so it stays small. The person's name and e-mail and a
+/// label for what was acted on are written down at the time, because the
+/// person or the thing may be gone by the time anyone looks (an employee
+/// deletion is exactly that case).
 model AuditLog {
   id          String   @id @default(cuid())
   actorUserId String?
+  actorName   String?
+  actorEmail  String?
   action      String
   entityType  String
   entityId    String?
+  entityLabel String?
   metadata    Json?
   createdAt   DateTime @default(now())
   actor       User?    @relation(fields: [actorUserId], references: [id], onDelete: SetNull)

@@ -1,13 +1,19 @@
 import { Users } from "lucide-react";
+import { ActionForm } from "@/components/action-form";
 import { AdminHero } from "@/components/admin-ui";
+import { AllowAttemptButton } from "@/components/allow-attempt-button";
+import { ConfirmFormButton } from "@/components/confirm-form-button";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Prisma, UserRole } from "@prisma/client";
+import { addTeacherTester, removeTeacherTester } from "@/actions/teacher-testers";
 import { LearnerRoster, type RosterRow } from "@/components/learner-roster";
 import { withBase } from "@/lib/base-path";
 import { db } from "@/lib/db";
+import { activeFinalAssessment, emptyAttempts, loadFinalAttempts, loadFinalSchedules, sittingForEnrollment } from "@/lib/final-schedule";
 import { formatIstDate } from "@/lib/ist";
 import { requireRole } from "@/lib/session";
+import { eligibleTeacherWhere } from "@/lib/teacher-eligibility";
 import { learnersOnly } from "@/lib/teacher-preview";
 import { ScormResetButton } from "@/components/scorm-reset-button";
 import { MAX_SCORM_ATTEMPTS, outcomeOf } from "@/lib/scorm-runtime";
@@ -68,14 +74,41 @@ export default async function CourseLearnersPage({ params, searchParams }: {
     }),
     db.enrollment.count({ where }),
     db.enrollment.count({ where: { courseId: id, ...learnersOnly } }),
-    // Teachers looking at their own course. Not learners, so not in the roster
+    // Teachers taking the course to review it. Not learners, so not in the roster
     // or the count - listed so nobody wonders where they went.
     db.enrollment.findMany({
       where: { courseId: id, isTeacherPreview: true },
-      select: { employee: { select: { name: true, employeeCode: true } } },
+      select: {
+        id: true, employeeId: true, status: true, classroomId: true, finalAttemptsAllowed: true, finalAdminOpened: true,
+        employee: { select: { name: true, employeeCode: true } },
+        progress: { select: { completedAt: true } },
+      },
       orderBy: { employee: { name: "asc" } },
     }),
   ]);
+
+  // Where each of them stands on the final, and who else could be added.
+  const final = await activeFinalAssessment(id);
+  const testerIds = previews.map((preview) => preview.employeeId);
+  const [testerSchedules, testerAttempts, onCourse] = await Promise.all([
+    loadFinalSchedules(id),
+    final && testerIds.length ? loadFinalAttempts(final.id, final.timeLimitSeconds, testerIds) : new Map<string, typeof emptyAttempts>(),
+    db.enrollment.findMany({ where: { courseId: id }, select: { employeeId: true } }),
+  ]);
+  const candidates = await db.user.findMany({
+    where: { ...eligibleTeacherWhere(), employee: { is: { status: "ACTIVE" } }, employeeId: { notIn: onCourse.map((row) => row.employeeId) } },
+    select: { id: true, email: true, employee: { select: { name: true, employeeCode: true } } },
+    orderBy: { employee: { name: "asc" } },
+    take: 500,
+  });
+  const finalFor = (preview: (typeof previews)[number]) => {
+    if (!final) return { text: "No final assessment yet", button: null as string | null };
+    const summary = testerAttempts.get(preview.employeeId) ?? emptyAttempts;
+    const sitting = sittingForEnrollment(preview, testerSchedules, summary);
+    const text = sitting.state === "RESUME" ? "In progress" : sitting.state === "USED" ? "Attempt used" : sitting.state === "OPEN" ? "Open" : "Not open";
+    const button = summary.used >= preview.finalAttemptsAllowed ? "Allow another attempt" : sitting.state === "OPEN" || sitting.state === "RESUME" ? null : "Let them start now";
+    return { text, button };
+  };
 
   const rows: RosterRow[] = enrollments.map((enrollment) => ({
     enrollmentId: enrollment.id,
@@ -150,13 +183,39 @@ export default async function CourseLearnersPage({ params, searchParams }: {
       </div>)}
     </section>}
 
-    {previews.length > 0 && <section className="card">
-      <h2>Teachers viewing this course</h2>
+    <section className="card">
+      <h2>Teachers taking this course to review it</h2>
       <p className="muted">
-        Teachers are enrolled on the courses they teach so they can see them the way a learner does. They are not
-        counted as learners and do not appear in results, toppers, reports or reminders.
+        A teacher can take the course the way a learner does: the lessons, every quiz, the final assessment and the
+        feedback. They are test learners, so nothing they do appears in the results, the Excel downloads, the toppers,
+        the counts or the reminders. Teachers assigned to a course are placed here automatically.
       </p>
-      <p>{previews.map((preview) => `${preview.employee.name} (${preview.employee.employeeCode})`).join(", ")}</p>
-    </section>}
+      {previews.length > 0 && <div className="table-wrap"><table>
+        <thead><tr><th>Teacher</th><th>Lessons done</th><th>Final assessment</th><th></th></tr></thead>
+        <tbody>
+          {previews.map((preview) => {
+            const standing = finalFor(preview);
+            return <tr key={preview.id}>
+              <td><strong>{preview.employee.name}</strong><br /><span className="muted">{preview.employee.employeeCode}</span></td>
+              <td>{preview.progress.filter((item) => item.completedAt).length} of {totalLessons}</td>
+              <td>{standing.text}</td>
+              <td className="button-row">
+                {standing.button && <AllowAttemptButton enrollmentId={preview.id} learner={preview.employee.name} label={standing.button} />}
+                <ConfirmFormButton action={removeTeacherTester} fields={{ enrollmentId: preview.id }} label="Remove" question={`Take ${preview.employee.name} off this course? Their test progress is deleted. No real learner is affected.`} />
+              </td>
+            </tr>;
+          })}
+        </tbody>
+      </table></div>}
+      <ActionForm action={addTeacherTester} submitLabel="Add teacher to test the course">
+        <input type="hidden" name="courseId" value={course.id} />
+        <label>Teacher
+          <select name="userId" defaultValue="" required>
+            <option value="" disabled>Choose a teacher</option>
+            {candidates.map((candidate) => <option key={candidate.id} value={candidate.id}>{candidate.employee?.name ?? candidate.email} ({candidate.employee?.employeeCode ?? candidate.email})</option>)}
+          </select>
+        </label>
+      </ActionForm>
+    </section>
   </main>;
 }

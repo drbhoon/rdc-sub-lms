@@ -1,6 +1,7 @@
 import { AssessmentKind, AssessmentStatus } from "@prisma/client";
 import Link from "next/link";
 import { buildFinalAssessment } from "@/actions/grading";
+import { remindTeachers } from "@/actions/teacher-reminders";
 import { ActionForm } from "@/components/action-form";
 import { CourseResultsTable, type ResultRow } from "@/components/course-results-table";
 import { GradingSchemeForm } from "@/components/grading-scheme-form";
@@ -47,6 +48,7 @@ export async function CourseGradingPanel({ courseId }: { courseId: string }) {
   const stale = activeFinal ? finalIsStale(activeFinal.builtFromAssessmentIds, moduleQuizzes.map((quiz) => quiz.id)) : false;
   const grades = scheme ? await loadCourseGrades(courseId, enrollments.map((enrollment) => enrollment.employeeId)) : null;
   const columns = grades?.byEmployee.values().next().value?.grade.components ?? [];
+  const notAssessed = enrollments.filter((enrollment) => !grades?.byEmployee.get(enrollment.employeeId)?.teacherEvaluation).length;
 
   const resultRows: ResultRow[] = enrollments.flatMap((enrollment) => {
     const row = grades?.byEmployee.get(enrollment.employeeId);
@@ -83,6 +85,17 @@ export async function CourseGradingPanel({ courseId }: { courseId: string }) {
       {check && check.warnings.length > 0 && <ul className="requirement-list">{check.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>}
       <GradingSchemeForm courseId={courseId} modules={schemeModules} initial={scheme} />
     </div>
+
+    {scheme?.teacherAssessmentEnabled && <div className="card" id="teacher-reminder">
+      <h2>Teacher assessment</h2>
+      <p className="muted">
+        {enrollments.length - notAssessed} of {enrollments.length} learner{enrollments.length === 1 ? "" : "s"} assessed by their teacher.
+        {notAssessed > 0 ? " One click e-mails every teacher who still has learners to assess, listing who they are." : ""}
+      </p>
+      <ActionForm action={remindTeachers} submitLabel={notAssessed > 0 ? `Remind teachers (${notAssessed} learner${notAssessed === 1 ? "" : "s"} waiting)` : "Remind teachers"}>
+        <input type="hidden" name="courseId" value={courseId} />
+      </ActionForm>
+    </div>}
 
     <div className="card" id="final-assessment">
       <h2>Final assessment</h2>

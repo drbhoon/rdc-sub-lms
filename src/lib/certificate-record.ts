@@ -1,6 +1,6 @@
 import "server-only";
 import { certificateBlockers } from "@/lib/certificate-blockers";
-import { certificateEligibility } from "@/lib/certificate-eligibility";
+import { certificateEligibility, type RequiredPart } from "@/lib/certificate-eligibility";
 import { loadCourseGrades } from "@/lib/course-grades";
 import { allFeedbackAnswered } from "@/lib/feedback-rules";
 import { supersededQuizIds } from "@/lib/superseded-quizzes";
@@ -25,7 +25,9 @@ async function loadEnrollment(employeeId: string, courseId: string) {
         include: {
           contents: {
             where: { isPublished: true },
-            include: { lessons: { where: { approvedAt: { not: null } } } },
+            // In the order a learner meets them, so "Module 2" here is the Module 2 on their page.
+            orderBy: { version: "asc" },
+            include: { lessons: { where: { approvedAt: { not: null } }, orderBy: { order: "asc" } } },
           },
           // Every ACTIVE assessment, not one — a quiz belongs to a module now,
           // and a certificate requires passing every module a teacher put one
@@ -86,7 +88,34 @@ async function evaluate(enrollment: LoadedEnrollment, employeeId: string, course
   const hasPassedAssessment = hasActiveAssessment && requiredAssessments.every((assessment) => assessment.attempts[0]?.passed);
 
   // The course's own conditions, when an admin has set them: each part at its pass mark, and the total.
-  const grade = (await loadCourseGrades(courseId, [employeeId]))?.byEmployee.get(employeeId)?.grade ?? null;
+  const grades = await loadCourseGrades(courseId, [employeeId]);
+  const grade = grades?.byEmployee.get(employeeId)?.grade ?? null;
+
+  // Whatever the weights say, a certificate means the whole course was done: every module's quiz taken, the
+  // final assessment sat and, where the course has one, the teacher's assessment given. The weights decide how
+  // well; this decides that nothing was skipped (a module given no weight used to be skippable).
+  const requiredParts: RequiredPart[] = [];
+  if (!options.skipRequiredParts) {
+    const moduleNumber = new Map(enrollment.course.contents.map((content, index) => [content.id, `Module ${index + 1}: ${content.lessons[0]?.title ?? content.originalName}`]));
+    for (const assessment of requiredAssessments) {
+      if (assessment.kind === "FINAL") continue;
+      requiredParts.push({
+        key: assessment.courseContentId ? `module:${assessment.courseContentId}` : `whole:${assessment.id}`,
+        label: `Quiz for ${(assessment.courseContentId ? moduleNumber.get(assessment.courseContentId) : null) ?? assessment.title}`,
+        done: assessment.attempts.length > 0,
+      });
+    }
+    const liveFinal = enrollment.course.assessments.find((assessment) => assessment.kind === "FINAL");
+    if (liveFinal) {
+      // A score on an earlier version of the final still counts, so look across every version.
+      const done = liveFinal.attempts.length > 0 || (await db.assessmentAttempt.count({ where: { employeeId, status: "SUBMITTED", assessment: { courseId, kind: "FINAL" } } })) > 0;
+      requiredParts.push({ key: "final", label: "Final assessment", done });
+    }
+    // A teacher cannot assess their own test enrolment, so a teacher testing the course is not held for it.
+    if (grades?.scheme.teacherAssessmentEnabled && !enrollment.isTeacherPreview) {
+      requiredParts.push({ key: "teacher", label: "Teacher assessment", done: Boolean(grades.byEmployee.get(employeeId)?.teacherEvaluation) });
+    }
+  }
 
   const eligibility = certificateEligibility({
     // The course's certificate switch only stops learners downloading their own. An administrator
@@ -99,7 +128,8 @@ async function evaluate(enrollment: LoadedEnrollment, employeeId: string, course
     hasPassedAssessment,
     hasActiveFeedbackForm,
     hasSubmittedFeedback,
-    grade: grade ? { passed: grade.passed, shortfalls: grade.shortfalls } : null,
+    grade: grade ? { passed: grade.passed, shortfalls: grade.shortfalls, incompleteKeys: grade.components.filter((component) => component.score === null).map((component) => component.key) } : null,
+    requiredParts,
   });
 
   return { eligibility, completedLessons, totalLessons: lessonIds.size };
@@ -108,6 +138,8 @@ async function evaluate(enrollment: LoadedEnrollment, employeeId: string, course
 export type CertificateOptions = {
   /** Administrator downloads only: issue the certificate even when the course has certificates switched off for learners. */
   ignoreCertificateSwitch?: boolean;
+  /** Leave out the "every part must have been done" rule: only the course's own conditions. For the Kaushal gate, which has its own. */
+  skipRequiredParts?: boolean;
 };
 
 export async function getCertificateRecord(employeeId: string, courseId: string, options: CertificateOptions = {}): Promise<CertificateRecord | null> {
@@ -150,6 +182,21 @@ export async function explainMissingCertificate(employeeId: string, courseId: st
 export async function courseModuleStatus(employeeId: string, courseId: string): Promise<{ ready: boolean; missing: string[] }> {
   const enrollment = await loadEnrollment(employeeId, courseId);
   if (!enrollment || enrollment.course.status !== "PUBLISHED") return { ready: false, missing: ["You are not enrolled in this course."] };
-  const { eligibility } = await evaluate(enrollment, employeeId, courseId, { ignoreCertificateSwitch: true });
+  const { eligibility } = await evaluate(enrollment, employeeId, courseId, { ignoreCertificateSwitch: true, skipRequiredParts: true });
   return { ready: eligibility.ready, missing: eligibility.missing };
+}
+
+/**
+ * Whether this learner may see and download their own certificate, and what is still outstanding if not. The
+ * learner's course page asks this, and the certificate page and PDF ask getCertificateRecord, which applies the same
+ * rule, so the button can never show for a certificate that would then be refused (or the other way round).
+ */
+export async function certificateStatus(employeeId: string, courseId: string): Promise<{ ready: boolean; missing: string[] }> {
+  const enrollment = await loadEnrollment(employeeId, courseId);
+  if (!enrollment) return { ready: false, missing: ["You are not enrolled in this course."] };
+  const { eligibility } = await evaluate(enrollment, employeeId, courseId);
+  const missing = enrollment.completedAt || eligibility.missing.includes("Complete all lessons.") ? eligibility.missing : ["Complete all lessons.", ...eligibility.missing];
+  // getCertificateRecord also needs the course published and the enrolment marked complete.
+  if (enrollment.course.status !== "PUBLISHED") missing.push("This course is not published at the moment.");
+  return { ready: missing.length === 0, missing };
 }

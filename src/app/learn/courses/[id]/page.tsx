@@ -13,8 +13,7 @@ import { scormStanding } from "@/lib/scorm-attempts";
 import { MAX_SCORM_ATTEMPTS, outcomeOf } from "@/lib/scorm-runtime";
 import { ProgressRing } from "@/components/progress-ring";
 import { ModuleTabs, type ModuleTab } from "@/components/module-tabs";
-import { certificateEligibility } from "@/lib/certificate-eligibility";
-import { allFeedbackAnswered } from "@/lib/feedback-rules";
+import { certificateStatus } from "@/lib/certificate-record";
 import { supersededQuizIds } from "@/lib/superseded-quizzes";
 import { emptyAttempts, loadEarlierFinalResults, loadFinalAttempts, loadFinalSchedules, sittingForEnrollment } from "@/lib/final-schedule";
 import type { EarlierFinalResult, FinalSitting } from "@/lib/final-sitting";
@@ -139,8 +138,6 @@ export default async function LearnCourse({ params }: { params: Promise<{ id: st
     bestAttempt: assessment.attempts[0],
     title: assessment.courseContent?.lessons[0]?.title ?? "Whole course",
   }));
-  const hasActiveAssessment = assessmentModules.length > 0;
-  const hasPassedAssessment = hasActiveAssessment && assessmentModules.every((module) => module.bestAttempt?.passed);
 
   // One feedback opportunity per module, not one for the whole course — same
   // "only what a teacher actually configured matters" rule as the quiz. Most
@@ -179,14 +176,6 @@ export default async function LearnCourse({ params }: { params: Promise<{ id: st
     }));
   });
 
-  // Required for every ACTIVE form — a module-scoped form needs its own
-  // module's response; a legacy whole-course form still needs every
-  // published module covered, exactly as it did before forms could be
-  // scoped to one module.
-  const publishedContentIds = enrollment.course.contents.map((content) => content.id);
-  const hasActiveFeedbackForm = enrollment.course.feedbackForms.length > 0;
-  const hasSubmittedFeedback = allFeedbackAnswered(enrollment.course.feedbackForms, publishedContentIds);
-
   // Who this learner may ask, and what they have asked so far. Null teacher =
   // no classroom yet, and the Ask-your-teacher card is not rendered at all.
   const { teacher } = await findLearnerTeacher(user.employeeId, id);
@@ -210,17 +199,8 @@ export default async function LearnCourse({ params }: { params: Promise<{ id: st
   const kaushal = enrollment.course.kaushalType ? await kaushalStanding(user.employeeId, id) : null;
   const kaushalLatest = kaushal?.attempts.length ? viewOf(kaushal.attempts[kaushal.attempts.length - 1]) : null;
 
-  const certificate = certificateEligibility({
-    certificateEnabled: enrollment.course.certificateEnabled,
-    totalLessons: lessons.length,
-    completedLessons: completed,
-    courseCompleted: Boolean(enrollment.completedAt),
-    hasActiveAssessment,
-    hasPassedAssessment,
-    hasActiveFeedbackForm,
-    hasSubmittedFeedback,
-    grade: courseGrade ? { passed: courseGrade.passed, shortfalls: courseGrade.shortfalls } : null,
-  });
+  // Asked of the same function the certificate page and the PDF use, so the button never shows for a certificate that would be refused.
+  const certificate = await certificateStatus(user.employeeId, id);
 
   // One tab per module, holding that module's quiz AND its feedback side by
   // side, below the course. They used to be cards stacked down the (sticky)

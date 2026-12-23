@@ -1,5 +1,6 @@
 import { UserRole } from "@prisma/client";
 import { after } from "next/server";
+import { audit } from "@/lib/audit";
 import { db } from "@/lib/db";
 import { routeUserWithRole } from "@/lib/route-auth";
 import { claimCycle, remindSupervisors, remindTrainees, runCycleEvaluation, sendInvites, sendResultsForCycle } from "@/lib/trainee-report-engine";
@@ -36,6 +37,7 @@ export async function POST(request: Request, { params }: Context) {
     await db.$transaction((tx) => insertPeople(tx, id, resolved.rows));
     const added = await db.reportAssignment.findMany({ where: { cycleId: id, traineeCode: { in: codes } }, select: { id: true } });
     after(() => sendInvites(id, { onlyIds: added.map((a) => a.id) }));
+    await audit(user.id, "TRAINEE_REPORT_TRAINEES_ADDED", "ReportCycle", id, { track: cycle.track, period: cycle.periodLabel, added: added.length, codes });
     return Response.json({ added: added.length });
   }
 
@@ -44,12 +46,16 @@ export async function POST(request: Request, { params }: Context) {
     const claimed = await claimCycle(id);
     if (!claimed) return jsonError("An evaluation is already running for this cycle.", 400);
     after(() => runCycleEvaluation(claimed));
+    await audit(user.id, "TRAINEE_REPORT_EVALUATED", "ReportCycle", id, { track: cycle.track, period: cycle.periodLabel });
     return Response.json({ ok: true });
   }
 
   if (action === "remind") {
-    if (body.who === "trainees") return Response.json(await remindTrainees(id));
-    if (body.who === "supervisors") return Response.json(await remindSupervisors(id, { cc: user.email }));
+    if (body.who === "trainees" || body.who === "supervisors") {
+      const out = body.who === "trainees" ? await remindTrainees(id) : await remindSupervisors(id, { cc: user.email });
+      await audit(user.id, `TRAINEE_REPORT_${body.who === "trainees" ? "TRAINEES" : "SUPERVISORS"}_REMINDED`, "ReportCycle", id, { track: cycle.track, period: cycle.periodLabel });
+      return Response.json(out);
+    }
     return jsonError("Remind trainees or supervisors?", 400);
   }
 
@@ -60,6 +66,7 @@ export async function POST(request: Request, { params }: Context) {
     });
     if (!queued) return jsonError("Nobody is waiting for results.", 400);
     after(() => sendResultsForCycle(id, { includeUnrated }));
+    await audit(user.id, "TRAINEE_REPORT_RESULTS_SENT", "ReportCycle", id, { track: cycle.track, period: cycle.periodLabel, queued, includeUnrated });
     return Response.json({ queued });
   }
 

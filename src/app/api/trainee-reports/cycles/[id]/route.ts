@@ -16,7 +16,8 @@ export async function GET(_request: Request, { params }: Context) {
 
 /** Changes the month and either last date. A later date earns a fresh reminder. */
 export async function PATCH(request: Request, { params }: Context) {
-  if (!await routeUserWithRole(UserRole.ADMIN)) return jsonError("Not allowed.", 403);
+  const user = await routeUserWithRole(UserRole.ADMIN);
+  if (!user) return jsonError("Not allowed.", 403);
   const cycle = await db.reportCycle.findUnique({ where: { id: (await params).id } });
   if (!cycle) return jsonError("Cycle not found.", 404);
   const body = await request.json().catch(() => ({})) as { period_label?: string; submit_by?: string; review_by?: string };
@@ -43,7 +44,10 @@ export async function PATCH(request: Request, { params }: Context) {
     data.reviewBy = reviewBy;
     if (reviewBy > cycle.reviewBy) data.supervisorsRemindedAt = null;
   }
-  if (Object.keys(data).length) await db.reportCycle.update({ where: { id: cycle.id }, data });
+  if (Object.keys(data).length) {
+    await db.reportCycle.update({ where: { id: cycle.id }, data });
+    await audit(user.id, "TRAINEE_REPORT_CYCLE_CHANGED", "ReportCycle", cycle.id, { track: cycle.track, period: cycle.periodLabel, changed: Object.keys(data) });
+  }
   return Response.json({ ok: true });
 }
 

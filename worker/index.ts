@@ -9,6 +9,7 @@ import { pipeline } from "node:stream/promises";
 import { promisify } from "node:util";
 import { generateStudyPack } from "../src/lib/ai-study-pack";
 import { submitExpiredFinals } from "../src/lib/assessment-attempts";
+import { pruneActivityLog } from "../src/lib/activity-prune";
 import { audit } from "../src/lib/audit";
 import { courseTextWithOcr } from "../src/lib/course-text";
 import { createDailyJob, scheduledTime } from "../src/lib/daily-schedule";
@@ -290,9 +291,22 @@ function startDailyJobs() {
     }));
   }
 
+  // The Activity History keeps seven days; anything older goes, so the table stays small.
+  const pruneAt = scheduledTime(process.env.ACTIVITY_PRUNE_TIME_IST, "03:30", onTestBed);
+  if (pruneAt) {
+    jobs.push(createDailyJob({
+      name: "activity history clean-up",
+      at: pruneAt,
+      run: async () => {
+        const removed = await pruneActivityLog();
+        console.log(`[schedule] activity history: ${removed} entr${removed === 1 ? "y" : "ies"} older than 7 days deleted`);
+      },
+    }));
+  }
+
   const pad = (value: number) => String(value).padStart(2, "0");
   const describe = (at: typeof syncAt) => at ? `${pad(at.hour)}:${pad(at.minute)} IST` : "off";
-  console.log(`[schedule] employee master sync ${syncAt && !masterConfigured() ? "off (no master configured)" : describe(syncAt)}; course reminders ${describe(remindAt)}`);
+  console.log(`[schedule] employee master sync ${syncAt && !masterConfigured() ? "off (no master configured)" : describe(syncAt)}; course reminders ${describe(remindAt)}; activity history clean-up ${describe(pruneAt)}`);
   if (!jobs.length) return () => undefined;
 
   let ticking = false;

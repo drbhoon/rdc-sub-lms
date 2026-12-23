@@ -1,5 +1,6 @@
 import { UserRole } from "@prisma/client";
 import { after } from "next/server";
+import { audit } from "@/lib/audit";
 import { db } from "@/lib/db";
 import { fetchMasterByCodes } from "@/lib/master";
 import { routeUserWithRole } from "@/lib/route-auth";
@@ -16,7 +17,8 @@ const find = async ({ params }: Context) => {
 
 /** Change this trainee's supervisor (their rating, if any, is cleared) or HR SPOC (a name on the report, nothing more). */
 export async function PATCH(request: Request, context: Context) {
-  if (!await routeUserWithRole(UserRole.ADMIN)) return jsonError("Not allowed.", 403);
+  const user = await routeUserWithRole(UserRole.ADMIN);
+  if (!user) return jsonError("Not allowed.", 403);
   const a = await find(context);
   if (!a) return jsonError("Trainee not found in this cycle.", 404);
   const body = await request.json().catch(() => ({})) as { supervisor_code?: string; hr_spoc_code?: string };
@@ -29,6 +31,7 @@ export async function PATCH(request: Request, context: Context) {
       const h = (await fetchMasterByCodes([spoc])).get(spoc);
       if (!h) return jsonError(`${spoc} is not in the employee master.`, 400);
       await db.reportAssignment.update({ where: { id: a.id }, data: { hrSpocCode: h.employee_code, hrSpocName: h.employee_name, hrSpocEmail: h.official_email_id?.toLowerCase() ?? null } });
+      await audit(user.id, "TRAINEE_REPORT_HR_SPOC_CHANGED", "ReportAssignment", a.id, { trainee: `${a.traineeName} (${a.traineeCode})`, hrSpoc: h.employee_name });
       return Response.json({ ok: true });
     }
 
@@ -48,6 +51,7 @@ export async function PATCH(request: Request, context: Context) {
       where: { id: a.id },
       data: { supervisorCode: s.employee_code, supervisorName: s.employee_name, supervisorEmail: email, supervisorRating: null, supervisorComments: null, reviewedAt: null },
     });
+    await audit(user.id, "TRAINEE_REPORT_SUPERVISOR_CHANGED", "ReportAssignment", a.id, { trainee: `${a.traineeName} (${a.traineeCode})`, supervisor: s.employee_name });
     // If the reports are already out for review, the new supervisor hears now.
     after(() => notifySupervisors(a.cycleId));
     return Response.json({ ok: true });
@@ -57,9 +61,11 @@ export async function PATCH(request: Request, context: Context) {
 }
 
 export async function DELETE(_request: Request, context: Context) {
-  if (!await routeUserWithRole(UserRole.ADMIN)) return jsonError("Not allowed.", 403);
+  const user = await routeUserWithRole(UserRole.ADMIN);
+  if (!user) return jsonError("Not allowed.", 403);
   const a = await find(context);
   if (!a) return jsonError("Trainee not found in this cycle.", 404);
   await db.reportAssignment.delete({ where: { id: a.id } });
+  await audit(user.id, "TRAINEE_REPORT_TRAINEE_REMOVED", "ReportAssignment", a.id, { trainee: `${a.traineeName} (${a.traineeCode})`, cycleId: a.cycleId });
   return Response.json({ ok: true });
 }

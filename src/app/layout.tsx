@@ -42,6 +42,8 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
       { href: "/admin/assessments/sales", label: "Sales Trainee Report" },
     );
     if (proctorConfigured()) navItems.push({ href: "/admin/proctoring", label: "Proctoring" });
+    // Who did what in the last seven days: the Super Admin's own check on the other administrators.
+    if (hasRole(user, "SUPER_ADMIN")) navItems.push({ href: "/admin/activity", label: "Activity history" });
   }
   if (user && hasRole(user, "TEACHER")) navItems.push({ href: "/teacher/courses", label: "Teacher" });
   if (user && hasRole(user, "LEARNER")) {

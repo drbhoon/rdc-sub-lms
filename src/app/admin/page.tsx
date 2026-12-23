@@ -1,6 +1,8 @@
 import { withBase } from "@/lib/base-path";
 import Link from "next/link";
 import { BarChart3, BookCheck, BookX, FilePlus2, FileText, LayoutDashboard, Users, type LucideIcon } from "lucide-react";
+import { remindTeachers } from "@/actions/teacher-reminders";
+import { ActionForm } from "@/components/action-form";
 import { AdminHero, StatTile, toneAt } from "@/components/admin-ui";
 import { ProgressRing } from "@/components/progress-ring";
 import { UserRole } from "@prisma/client";
@@ -124,6 +126,18 @@ export default async function AdminDashboard({ searchParams }: { searchParams: P
         {!leaderboard.length && <p>No learner progress in this period.</p>}
       </section>
     </div>
+
+    <section className="card">
+      <h2>Teacher assessment reminders</h2>
+      <p className="muted">
+        One click e-mails every teacher who has not yet submitted the Teacher assessment for their learners, on every
+        course that has it switched on. Each teacher gets one e-mail listing who is waiting; a teacher with nothing
+        outstanding gets none. To remind the teachers of a single course, use the button on that course&apos;s page.
+      </p>
+      <ActionForm action={remindTeachers} submitLabel="Remind all teachers now">
+        <input type="hidden" name="courseId" value="" />
+      </ActionForm>
+    </section>
 
     <div className="action-tiles">
       <Link className="action-tile" href="/admin/reports">
