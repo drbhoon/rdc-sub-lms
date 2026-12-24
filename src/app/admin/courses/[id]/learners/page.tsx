@@ -201,7 +201,7 @@ export default async function CourseLearnersPage({ params, searchParams }: {
               <td>{standing.text}</td>
               <td className="button-row">
                 {standing.button && <AllowAttemptButton enrollmentId={preview.id} learner={preview.employee.name} label={standing.button} />}
-                <ConfirmFormButton action={removeTeacherTester} fields={{ enrollmentId: preview.id }} label="Remove" question={`Take ${preview.employee.name} off this course? Their test progress is deleted. No real learner is affected.`} />
+                <ConfirmFormButton action={removeTeacherTester} fields={{ enrollmentId: preview.id }} label="Remove" question={`Take ${preview.employee.name} off this course? Their test progress and test scores are deleted. No real learner is affected.`} />
               </td>
             </tr>;
           })}

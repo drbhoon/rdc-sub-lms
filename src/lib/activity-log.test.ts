@@ -22,6 +22,16 @@ describe("actionLabel", () => {
   });
 });
 
+describe("detailsText for removed learners", () => {
+  it("names who was removed, not just how many", () => {
+    expect(detailsText({ learners: [{ name: "Asha Rao", employeeCode: "E1", status: "COMPLETED" }] })).toBe("learners: Asha Rao (E1)");
+  });
+  it("counts a long list after the first five", () => {
+    const learners = Array.from({ length: 7 }, (_, i) => ({ name: `P${i + 1}` }));
+    expect(detailsText({ learners })).toBe("learners: P1, P2, P3, P4, P5 and 2 more");
+  });
+});
+
 describe("actorText", () => {
   it("names the person with their e-mail", () => {
     expect(actorText({ actorUserId: "u1", actorName: "Asha Rao", actorEmail: "asha@rdc.in" })).toEqual({ name: "Asha Rao", email: "asha@rdc.in" });

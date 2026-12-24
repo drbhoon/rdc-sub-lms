@@ -21,6 +21,21 @@ export const learnersOnly = { isTeacherPreview: false } satisfies Prisma.Enrollm
 export const notTeacherAttempt = { NOT: { enrollment: { is: { isTeacherPreview: true } } } } satisfies Prisma.AssessmentAttemptWhereInput;
 
 /**
+ * Take test enrolments off a course, WITH the quiz and final attempts made under them.
+ *
+ * The attempts must go first. Deleting only the enrolment clears an attempt's link and keeps the attempt, and
+ * `notTeacherAttempt` reads an attempt with no enrolment as a real learner's: the teacher's test scores would
+ * then appear in the results, the toppers and the Excel downloads. Real learners' enrolments are never matched.
+ */
+export async function removeTeacherPreviews(where: Prisma.EnrollmentWhereInput, client: Prisma.TransactionClient): Promise<number> {
+  const previews = await client.enrollment.findMany({ where: { AND: [where, { isTeacherPreview: true }] }, select: { id: true } });
+  if (!previews.length) return 0;
+  const ids = previews.map((row) => row.id);
+  await client.assessmentAttempt.deleteMany({ where: { enrollmentId: { in: ids } } });
+  return (await client.enrollment.deleteMany({ where: { id: { in: ids } } })).count;
+}
+
+/**
  * Give these teachers a preview enrolment on the course, unless they already
  * have an enrolment (then it is left exactly as it is — a teacher who was put
  * on the roster as a real learner stays one). Sends no e-mail: nobody has asked

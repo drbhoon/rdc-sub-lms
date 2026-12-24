@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { audit } from "@/lib/audit";
 import { db } from "@/lib/db";
 import { requireRole } from "@/lib/session";
+import { removeTeacherPreviews } from "@/lib/teacher-preview";
 
 type ActionState = { message?: string; ok?: boolean };
 
@@ -42,7 +43,12 @@ export async function unenrolLearners(_: ActionState, formData: FormData): Promi
   });
   if (!rows.length) return { message: "Those learners are no longer enrolled on this course." };
 
-  await db.enrollment.deleteMany({ where: { id: { in: rows.map((row) => row.id) } } });
+  const ids = rows.map((row) => row.id);
+  await db.$transaction(async (tx) => {
+    // A teacher's test attempts go with their test enrolment; a learner's results are kept.
+    await removeTeacherPreviews({ id: { in: ids } }, tx);
+    await tx.enrollment.deleteMany({ where: { id: { in: ids } } });
+  });
   await audit(actor.id, "LEARNERS_UNENROLLED", "Course", courseId, {
     count: rows.length,
     learners: rows.map((row) => ({

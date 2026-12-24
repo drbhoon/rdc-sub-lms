@@ -45,6 +45,8 @@ export async function remindTeachers(_: ActionState, formData: FormData): Promis
 
   const result = await sendTeacherReminders(plan);
   if (result.smtpOff) return { message: "E-mail is not set up on this server, so no reminders were sent." };
+  // Nothing went out: say so, and leave the button free to try again (the wait is counted from the log entry).
+  if (!result.sent) return { message: `No reminder could be sent. Could not e-mail: ${result.failed.join(", ")}.${unassigned}` };
   await audit(actor.id, "TEACHER_ASSESSMENT_REMINDERS_SENT", "Course", courseId ?? undefined, {
     scope: courseId ? "one course" : "all courses", teachers: result.sent, failed: result.failed.length, learnersPending: plan.learnersPending,
   });

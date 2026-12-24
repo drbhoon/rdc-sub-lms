@@ -16,7 +16,7 @@ import { requireRole } from "@/lib/session";
 import { storage } from "@/lib/storage";
 import { readTabularFile } from "@/lib/tabular-import";
 import { eligibleTeacherWhere } from "@/lib/teacher-eligibility";
-import { enrolTeachersAsPreview } from "@/lib/teacher-preview";
+import { enrolTeachersAsPreview, removeTeacherPreviews } from "@/lib/teacher-preview";
 
 const courseSchema = z.object({
   title: z.string().trim().min(3).max(150),
@@ -126,7 +126,7 @@ export async function updateCourseTeachers(_: { message?: string }, formData: Fo
     // A teacher taken off the course loses the preview that came with it. An
     // ordinary enrolment (isTeacherPreview false) is left alone.
     if (removed.length) {
-      await tx.enrollment.deleteMany({ where: { courseId, isTeacherPreview: true, employee: { user: { id: { in: removed } } } } });
+      await removeTeacherPreviews({ courseId, employee: { user: { id: { in: removed } } } }, tx);
     }
     // Newly added only, so an admin's removal of a preview is not quietly undone.
     await enrolTeachersAsPreview(courseId, teacherIds.filter((userId) => !before.has(userId)), tx);

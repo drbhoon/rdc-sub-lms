@@ -96,13 +96,20 @@ async function evaluate(enrollment: LoadedEnrollment, employeeId: string, course
   // well; this decides that nothing was skipped (a module given no weight used to be skippable).
   const requiredParts: RequiredPart[] = [];
   if (!options.skipRequiredParts) {
+    // Under a weighted scheme a score on an earlier version of a module's quiz still counts (lib/course-grades), so a
+    // quiz that was replaced after the learner took it is still a quiz they have done. Without a scheme the
+    // "pass every quiz" rule above already asks for the live version.
+    const quizzedModules = new Set((await db.assessmentAttempt.findMany({
+      where: { employeeId, status: "SUBMITTED", assessment: { courseId, kind: { not: "FINAL" }, status: { in: ["ACTIVE", "INACTIVE"] }, courseContentId: { not: null } } },
+      select: { assessment: { select: { courseContentId: true } } },
+    })).map((row) => row.assessment.courseContentId));
     const moduleNumber = new Map(enrollment.course.contents.map((content, index) => [content.id, `Module ${index + 1}: ${content.lessons[0]?.title ?? content.originalName}`]));
     for (const assessment of requiredAssessments) {
       if (assessment.kind === "FINAL") continue;
       requiredParts.push({
         key: assessment.courseContentId ? `module:${assessment.courseContentId}` : `whole:${assessment.id}`,
         label: `Quiz for ${(assessment.courseContentId ? moduleNumber.get(assessment.courseContentId) : null) ?? assessment.title}`,
-        done: assessment.attempts.length > 0,
+        done: assessment.attempts.length > 0 || quizzedModules.has(assessment.courseContentId),
       });
     }
     const liveFinal = enrollment.course.assessments.find((assessment) => assessment.kind === "FINAL");

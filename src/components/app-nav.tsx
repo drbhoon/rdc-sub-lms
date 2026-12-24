@@ -1,12 +1,12 @@
 "use client";
 
 import {
-  Award, BarChart3, BookOpen, ChevronsLeft, CalendarClock, ClipboardCheck, ClipboardList, ChevronsRight, Eye, Clapperboard, Film, GraduationCap, History, LayoutDashboard, MoreHorizontal, Presentation, Upload, Users, X, type LucideIcon,
+  Award, BarChart3, BookOpen, ChevronsLeft, CalendarClock, Camera, ClipboardCheck, ClipboardList, ChevronsRight, Eye, Clapperboard, FileQuestion, Film, GraduationCap, History, LayoutDashboard, MoreHorizontal, Presentation, ScanFace, Upload, Users, X, type LucideIcon,
 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Fragment, useEffect, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { withBase } from "@/lib/base-path";
 
 /** `groupStart` draws a thin rule above the item, so a run of related items reads as one group. */
@@ -21,7 +21,10 @@ const ICONS: Record<string, LucideIcon> = {
   "/admin/courses": BookOpen,
   "/admin/kaushal": Award,
   "/admin/kaushal-sittings": CalendarClock,
+  "/admin/kaushal-questions": FileQuestion,
+  "/admin/proctoring": ScanFace,
   "/admin/activity": History,
+  "/learn/test-photo": Camera,
   "/learn/supervise": Eye,
   "/admin/assessments/ops": ClipboardCheck,
   "/admin/assessments/sales": ClipboardCheck,
@@ -88,6 +91,18 @@ export function AppNav({ items, name, email, signOut, photoUrl }: { items: NavIt
     try { localStorage.setItem("lms-sidebar", next ? "collapsed" : "expanded"); } catch { /* not remembered */ }
   }
 
+  // On a short window the list scrolls. Bring the current page's link into view, without moving the page itself.
+  const navRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const nav = navRef.current;
+    const link = nav?.querySelector<HTMLElement>("a.active");
+    if (!nav || !link) return;
+    const box = nav.getBoundingClientRect();
+    const at = link.getBoundingClientRect();
+    if (at.top < box.top) nav.scrollTop -= box.top - at.top + 8;
+    else if (at.bottom > box.bottom) nav.scrollTop += at.bottom - box.bottom + 8;
+  }, [pathname, collapsed]);
+
   const isActive = (href: string) =>
     href === "/admin" ? pathname === "/admin" : pathname === href || pathname.startsWith(`${href}/`);
   const iconFor = (href: string) => ICONS[href] ?? BookOpen;
@@ -109,21 +124,21 @@ export function AppNav({ items, name, email, signOut, photoUrl }: { items: NavIt
           {collapsed ? <ChevronsRight size={18} aria-hidden="true" /> : <ChevronsLeft size={18} aria-hidden="true" />}
         </button>
       </div>
-      <nav className="side-nav">
+      <nav className="side-nav" ref={navRef}>
         {items.map((item) => {
           const Icon = iconFor(item.href);
           const active = isActive(item.href);
           return <Fragment key={item.href}>
             {item.heading && <span className="nav-heading">{item.heading}</span>}
-            <Link href={item.href} className={[active ? "active" : "", item.groupStart ? "group-start" : ""].filter(Boolean).join(" ") || undefined} aria-current={active ? "page" : undefined}>
-              <Icon size={20} aria-hidden="true" /><span className="nav-label">{item.label}</span>
+            <Link href={item.href} className={[active ? "active" : "", item.groupStart ? "group-start" : ""].filter(Boolean).join(" ") || undefined} aria-current={active ? "page" : undefined} title={collapsed ? item.label : undefined}>
+              <Icon size={18} aria-hidden="true" /><span className="nav-label">{item.label}</span>
             </Link>
           </Fragment>;
         })}
       </nav>
       <div className="side-user">
         <div className="avatar" aria-hidden="true">{initials(name)}{photoUrl && <Avatar src={photoUrl} />}</div>
-        <div className="side-user-text"><strong>{name}</strong><span>{email}</span></div>
+        <div className="side-user-text" title={`${name}\n${email}`}><strong>{name}</strong><span>{email}</span></div>
         {signOut}
       </div>
     </aside>

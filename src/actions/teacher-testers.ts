@@ -6,7 +6,7 @@ import { audit } from "@/lib/audit";
 import { db } from "@/lib/db";
 import { requireRole } from "@/lib/session";
 import { eligibleTeacherWhere } from "@/lib/teacher-eligibility";
-import { enrolTeachersAsPreview } from "@/lib/teacher-preview";
+import { enrolTeachersAsPreview, removeTeacherPreviews } from "@/lib/teacher-preview";
 
 type ActionState = { message?: string };
 
@@ -52,7 +52,7 @@ export async function addTeacherTester(_: ActionState, formData: FormData): Prom
   return { message: `${teacher.employee?.name} can now take "${course.title}" as a test learner, including the final assessment. Their scores will not appear in any report.` };
 }
 
-/** Take a teacher's test enrolment off the course. Their test lesson progress goes with it; no real learner is touched. */
+/** Take a teacher's test enrolment off the course. Their test progress and test scores go with it; no real learner is touched. */
 export async function removeTeacherTester(formData: FormData): Promise<void> {
   const actor = await requireRole(UserRole.ADMIN);
   const enrollmentId = String(formData.get("enrollmentId") ?? "");
@@ -61,7 +61,7 @@ export async function removeTeacherTester(formData: FormData): Promise<void> {
     select: { id: true, courseId: true, employee: { select: { name: true, employeeCode: true } } },
   });
   if (!enrollment) return;
-  await db.enrollment.delete({ where: { id: enrollment.id } });
+  await db.$transaction((tx) => removeTeacherPreviews({ id: enrollment.id }, tx));
   await audit(actor.id, "TEACHER_TESTER_REMOVED", "Course", enrollment.courseId, { teacher: `${enrollment.employee.name} (${enrollment.employee.employeeCode})` });
   refresh(enrollment.courseId);
 }

@@ -34,7 +34,11 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
       { href: "/admin/reports", label: "Reports" },
       hasRole(user, "SUPER_ADMIN") ? { href: "/admin/employees", label: "Employees" } : { href: "/admin/assign", label: "Assign courses" },
       { href: "/admin/courses", label: "Courses" },
-      { href: "/admin/kaushal", label: "Kaushal results" },
+    );
+    // Who did what in the last seven days: the Super Admin's own check on the other administrators.
+    if (hasRole(user, "SUPER_ADMIN")) navItems.push({ href: "/admin/activity", label: "Activity history" });
+    navItems.push(
+      { href: "/admin/kaushal", label: "Kaushal results", groupStart: true },
       { href: "/admin/kaushal-sittings", label: "Kaushal sittings" },
       { href: "/admin/kaushal-questions", label: "Kaushal questions" },
       // The monthly trainee reports, as sub-items of Assessments. More assessments will join them here.
@@ -42,9 +46,9 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
       { href: "/admin/assessments/sales", label: "Sales Trainee Report" },
     );
     if (proctorConfigured()) navItems.push({ href: "/admin/proctoring", label: "Proctoring" });
-    // Who did what in the last seven days: the Super Admin's own check on the other administrators.
-    if (hasRole(user, "SUPER_ADMIN")) navItems.push({ href: "/admin/activity", label: "Activity history" });
   }
+  // Everything from here to the reels is the person's own teaching and learning, set apart from the admin pages above.
+  const ownStart = navItems.length;
   if (user && hasRole(user, "TEACHER")) navItems.push({ href: "/teacher/courses", label: "Teacher" });
   if (user && hasRole(user, "LEARNER")) {
     navItems.push({ href: "/learn/courses", label: "My courses" });
@@ -53,6 +57,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   if (user?.employee && proctorConfigured()) navItems.push({ href: "/learn/test-photo", label: "Test photo" });
   // Only for a manager who has been chosen to supervise a Kaushal test.
   if (user?.employeeId && await supervisingCount(user.employeeId)) navItems.push({ href: "/learn/supervise", label: "Supervise tests" });
+  if (ownStart > 0 && navItems[ownStart]) navItems[ownStart] = { ...navItems[ownStart], groupStart: true };
   // The reels items sit together at the bottom of the list: watch (everyone who signs in), upload (with an employee
   // record) and, for an administrator, review. The reels report is one of the Reports.
   const reelItems: NavItem[] = [];

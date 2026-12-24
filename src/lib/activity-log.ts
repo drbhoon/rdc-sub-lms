@@ -59,6 +59,7 @@ const LABELS: Record<string, string> = {
   COURSE_TEACHERS_UPDATED: "Changed a course's teachers",
   COURSE_GRADING_SAVED: "Saved how a course result is made up",
   COURSE_KAUSHAL_TYPE_SET: "Set a course's Kaushal type",
+  CONTENT_UPLOADED: "Uploaded course content",
   CONTENT_APPROVED: "Approved course content",
   CONTENT_REJECTED: "Rejected course content",
   CONTENT_RETRIED: "Retried processing course content",
@@ -131,6 +132,10 @@ const LABELS: Record<string, string> = {
   TRAINEE_REPORT_REOPENED: "Reopened a trainee's report",
   TRAINEE_REPORT_INVITE_RESENT: "Re-sent a trainee's upload link",
   TRAINEE_REPORT_RE_EVALUATED: "Re-evaluated a trainee's report",
+  PROCTORING_ON: "Switched proctoring on for a test",
+  PROCTORING_OFF: "Switched proctoring off for a test",
+  PROCTOR_PHOTO_APPROVED: "Approved a test photo",
+  PROCTOR_PHOTO_REJECTED: "Rejected a test photo",
   PROCTOR_THRESHOLD_SET: "Changed the proctoring limit",
 };
 
@@ -188,14 +193,24 @@ const SHOWN_LENGTH = 220;
 // Details that only repeat what the row already says.
 const SKIPPED_KEYS = new Set(["name", "title", "fileName", "trainee", "employeeCode"]);
 
-/** The rest of a row's details as "key: value" pairs, short enough for a table cell. Lists are shown as counts. */
+const NAMES_IN_LIST = 5;
+
+/** A list in words: the people or things by name where they have one ("3: Asha Rao, ..."), otherwise how many. */
+function listText(items: unknown[]): string {
+  const names = items.flatMap((item) => (isRecord(item) && typeof item.name === "string" ? [typeof item.employeeCode === "string" ? `${item.name} (${item.employeeCode})` : item.name] : []));
+  if (!names.length || names.length !== items.length) return String(items.length);
+  const rest = names.length - NAMES_IN_LIST;
+  return `${names.slice(0, NAMES_IN_LIST).join(", ")}${rest > 0 ? ` and ${rest} more` : ""}`;
+}
+
+/** The rest of a row's details as "key: value" pairs, short enough for a table cell. Lists are named, or counted. */
 export function detailsText(metadata: unknown): string {
   if (!isRecord(metadata)) return "";
   const parts: string[] = [];
   for (const [key, value] of Object.entries(metadata)) {
     if (SKIPPED_KEYS.has(key) || value === null || value === undefined || value === "") continue;
     const label = key.replace(/([A-Z])/g, " $1").toLowerCase();
-    if (Array.isArray(value)) parts.push(`${label}: ${value.length}`);
+    if (Array.isArray(value)) parts.push(`${label}: ${listText(value)}`);
     else if (isRecord(value)) parts.push(`${label}: ${Object.keys(value).length} item${Object.keys(value).length === 1 ? "" : "s"}`);
     else parts.push(`${label}: ${String(value)}`);
   }
