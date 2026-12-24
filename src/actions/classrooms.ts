@@ -136,16 +136,25 @@ export async function assignLearnersToClassroom(_: ActionState, formData: FormDa
   const enrollmentIds = formData.getAll("enrollmentIds").map(String).filter(Boolean);
   if (!enrollmentIds.length) return { message: "Select at least one learner." };
 
+  let roomName: string | null = null;
   if (classroomId) {
     const classroom = await db.classroom.findFirst({ where: { id: classroomId, courseId } });
     if (!classroom) return { message: "That classroom is not on this course." };
+    roomName = classroom.name;
   }
 
+  const moved = await db.enrollment.findMany({
+    where: { id: { in: enrollmentIds }, courseId },
+    select: { employee: { select: { name: true, employeeCode: true } } },
+    orderBy: { employee: { name: "asc" } },
+  });
   const result = await db.enrollment.updateMany({
     where: { id: { in: enrollmentIds }, courseId },
     data: { classroomId },
   });
-  await audit(actor.id, "CLASSROOM_LEARNERS_ASSIGNED", "Course", courseId, { classroomId, count: result.count });
+  await audit(actor.id, "CLASSROOM_LEARNERS_ASSIGNED", "Course", courseId, {
+    classroom: roomName ?? "taken out of their classroom", count: result.count, learners: moved.map((row) => row.employee),
+  });
   revalidateCourse(courseId);
   return {
     message: classroomId
@@ -296,7 +305,7 @@ export async function importClassrooms(_: ClassroomImportState, formData: FormDa
 
   await audit(actor.id, "CLASSROOMS_IMPORTED", "Course", courseId, {
     fileName: file.name, rooms: plan.classrooms.length, roomsCreated, roomsRetaught, placed, moved,
-    learnersCreated: enrolment.created, learnersEnrolled: enrolment.enrolled, teacherRolesGranted: needsTeacherRole.size,
+    learnersCreated: enrolment.created, newlyEnrolled: enrolment.newlyEnrolled.map(({ name, employeeCode }) => ({ name, employeeCode })), teacherRolesGranted: needsTeacherRole.size,
     errors: enrolment.rowErrors.length,
   });
   revalidateCourse(courseId);

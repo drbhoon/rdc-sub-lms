@@ -1,7 +1,8 @@
 import { History } from "lucide-react";
 import { UserRole } from "@prisma/client";
 import { AdminHero } from "@/components/admin-ui";
-import { ACTIVITY_DAYS, activityCutoff, actionLabel, actorText, detailsText, NOT_STAFF_ACTIONS, targetText } from "@/lib/activity-log";
+import { ACTIVITY_DAYS, activityCutoff, actionLabel, actorText, activityDetails, detailsSearchText, NOT_STAFF_ACTIONS, targetText } from "@/lib/activity-log";
+import { loadActivityNames } from "@/lib/activity-names";
 import { pruneActivityLog } from "@/lib/activity-prune";
 import { withBase } from "@/lib/base-path";
 import { db } from "@/lib/db";
@@ -28,7 +29,10 @@ export default async function ActivityHistoryPage({ searchParams }: { searchPara
     take: LOAD_LIMIT,
   });
 
+  const names = await loadActivityNames(rows);
   const entries = rows.map((row) => {
+    const enrolled = names.enrolled.get(row.id);
+    const details = activityDetails(enrolled ? { ...(row.metadata as object), learners: enrolled } : row.metadata, names.lookup);
     const actor = actorText({ actorUserId: row.actorUserId, actorName: row.actorName ?? row.actor?.employee?.name ?? null, actorEmail: row.actorEmail ?? row.actor?.email ?? null });
     const key = row.actorUserId || row.actorEmail ? (row.actorEmail ?? row.actor?.email ?? row.actorUserId ?? SYSTEM) : SYSTEM;
     return {
@@ -38,7 +42,8 @@ export default async function ActivityHistoryPage({ searchParams }: { searchPara
       actor,
       what: actionLabel(row.action),
       target: targetText(row),
-      details: detailsText(row.metadata),
+      details,
+      searchable: detailsSearchText(details),
     };
   });
 
@@ -49,7 +54,7 @@ export default async function ActivityHistoryPage({ searchParams }: { searchPara
   const shown = entries.filter((entry) => {
     if (who && entry.key !== who) return false;
     if (!search) return true;
-    return [entry.actor.name, entry.actor.email ?? "", entry.what, entry.target ?? "", entry.details].some((text) => text.toLowerCase().includes(search));
+    return [entry.actor.name, entry.actor.email ?? "", entry.what, entry.target ?? "", entry.searchable].some((text) => text.toLowerCase().includes(search));
   });
   const filtered = Boolean(who || search);
 
@@ -73,7 +78,16 @@ export default async function ActivityHistoryPage({ searchParams }: { searchPara
             <td><strong>{entry.actor.name}</strong>{entry.actor.email && <><br /><span className="muted">{entry.actor.email}</span></>}</td>
             <td>{entry.what}</td>
             <td>{entry.target ?? <span className="muted">-</span>}</td>
-            <td className="muted">{entry.details || "-"}</td>
+            <td className="activity-details">
+              {entry.details.map((detail) => <div key={detail.label}>
+                <span className="muted">{detail.label}:</span> {detail.text}
+                {detail.items && <details className="activity-list">
+                  <summary>{detail.items.length > 1 ? `Show all ${detail.items.length}` : "Show more"}</summary>
+                  <ol>{detail.items.map((item, index) => <li key={index}>{item}</li>)}</ol>
+                </details>}
+              </div>)}
+              {!entry.details.length && <span className="muted">-</span>}
+            </td>
           </tr>)}
           {!shown.length && <tr><td colSpan={5}>{filtered ? "Nothing matches." : "Nothing has been recorded in the last 7 days."}</td></tr>}
         </tbody>

@@ -132,7 +132,7 @@ export default async function AdminDashboard({ searchParams }: { searchParams: P
       <p className="muted">
         One click e-mails every teacher who has not yet submitted the Teacher assessment for their learners, on every
         course that has it switched on. Each teacher gets one e-mail listing who is waiting; a teacher with nothing
-        outstanding gets none. To remind the teachers of a single course, use the button on that course&apos;s page.
+        outstanding gets none. <Link href="/admin/reminders">See who is waiting, learner by learner</Link>
       </p>
       <ActionForm action={remindTeachers} submitLabel="Remind all teachers now">
         <input type="hidden" name="courseId" value="" />

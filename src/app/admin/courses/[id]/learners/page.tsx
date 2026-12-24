@@ -56,11 +56,10 @@ export default async function CourseLearnersPage({ params, searchParams }: {
 
   const where: Prisma.EnrollmentWhereInput = {
     courseId: id,
-    ...learnersOnly,
     ...(statusFilter ? { status: statusFilter as "NOT_STARTED" | "IN_PROGRESS" | "COMPLETED" } : {}),
     ...learnerSearch(query),
   };
-  const [enrollments, matching, total, previews] = await Promise.all([
+  const [found, matchingLearners, total, previews] = await Promise.all([
     db.enrollment.findMany({
       where,
       include: {
@@ -72,10 +71,10 @@ export default async function CourseLearnersPage({ params, searchParams }: {
       orderBy: { employee: { name: "asc" } },
       take: PAGE_LIMIT,
     }),
-    db.enrollment.count({ where }),
+    db.enrollment.count({ where: { ...where, ...learnersOnly } }),
     db.enrollment.count({ where: { courseId: id, ...learnersOnly } }),
-    // Teachers taking the course to review it. Not learners, so not in the roster
-    // or the count - listed so nobody wonders where they went.
+    // Teachers taking the course to test it. In the list above marked (Teacher), never in the learner count;
+    // the table below has what only they need (opening the final, adding another).
     db.enrollment.findMany({
       where: { courseId: id, isTeacherPreview: true },
       select: {
@@ -110,7 +109,10 @@ export default async function CourseLearnersPage({ params, searchParams }: {
     return { text, button };
   };
 
-  const rows: RosterRow[] = enrollments.map((enrollment) => ({
+  const enrollments = found.filter((enrollment) => !enrollment.isTeacherPreview);
+  const teachersShown = found.length - enrollments.length;
+  const rows: RosterRow[] = found.map((enrollment) => ({
+    isTeacher: enrollment.isTeacherPreview,
     enrollmentId: enrollment.id,
     employeeId: enrollment.employeeId,
     name: enrollment.employee.name,
@@ -143,7 +145,7 @@ export default async function CourseLearnersPage({ params, searchParams }: {
   return <main className="container">
     <p><Link href={`/admin/courses/${course.id}`}>&larr; Back to the course</Link></p>
     <AdminHero icon={Users} title={`${course.title}: enrolled learners`}
-      subtitle={`${filtered ? `${matching} of ${total} learners match.` : `${total} learner${total === 1 ? "" : "s"} enrolled.`}${matching > rows.length ? ` Showing the first ${rows.length}; narrow the search to see the rest.` : ""}`} />
+      subtitle={`${filtered ? `${matchingLearners} of ${total} learners match.` : `${total} learner${total === 1 ? "" : "s"} enrolled.`}${teachersShown ? ` Also listed: ${teachersShown} teacher${teachersShown === 1 ? "" : "s"} testing the course, not counted as ${teachersShown === 1 ? "a learner" : "learners"}.` : ""}${found.length >= PAGE_LIMIT ? ` Showing the first ${rows.length}; narrow the search to see the rest.` : ""}`} />
 
     <section className="card">
       <form className="employee-search" method="get" role="search">
@@ -188,7 +190,7 @@ export default async function CourseLearnersPage({ params, searchParams }: {
       <p className="muted">
         A teacher can take the course the way a learner does: the lessons, every quiz, the final assessment and the
         feedback. They are test learners, so nothing they do appears in the results, the Excel downloads, the toppers,
-        the counts or the reminders. Teachers assigned to a course are placed here automatically.
+        the learner count or the reminders. They are marked (Teacher) in the list above. Teachers assigned to a course are placed here automatically.
       </p>
       {previews.length > 0 && <div className="table-wrap"><table>
         <thead><tr><th>Teacher</th><th>Lessons done</th><th>Final assessment</th><th></th></tr></thead>

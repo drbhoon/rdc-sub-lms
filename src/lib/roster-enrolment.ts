@@ -16,7 +16,7 @@ export type RosterEnrolmentResult = {
   /** Employee id for every e-mail that ended up enrolled, new or already. */
   employeeIdByEmail: Map<string, string>;
   /** People enrolled by THIS upload, who are owed the enrolment e-mail. */
-  newlyEnrolled: Pick<Employee, "id" | "name" | "email">[];
+  newlyEnrolled: Pick<Employee, "id" | "name" | "email" | "employeeCode">[];
   /** New learners whose EMP_CODE in the file was already someone else's, so were given an INTERN- code instead. */
   codeReplaced: string[];
 };
@@ -156,7 +156,7 @@ export async function enrolRoster(course: Pick<Course, "id">, rows: CourseEnroll
         result.alreadyEnrolled += 1;
         continue;
       }
-      const employee = await db.employee.findUniqueOrThrow({ where: { id: employeeId }, select: { id: true, name: true, email: true } });
+      const employee = await db.employee.findUniqueOrThrow({ where: { id: employeeId }, select: { id: true, name: true, email: true, employeeCode: true } });
       await db.enrollment.create({ data: { employeeId, courseId } });
       enrolledEmployeeIds.add(employeeId);
       if (isNew) result.created += 1;

@@ -82,6 +82,7 @@ const LABELS: Record<string, string> = {
   FEEDBACK_FORM_ARCHIVED: "Archived a feedback form",
   TEACHER_EVALUATION_SAVED: "Saved a teacher assessment",
   TEACHER_ASSESSMENT_REMINDERS_SENT: "Sent reminders to teachers for the Teacher assessment",
+  TEACHER_ASSESSMENT_LEARNER_REMINDER_SENT: "Reminded a learner's teacher about the Teacher assessment",
   TEACHER_ADDED_AS_TESTER: "Added a teacher to test a course",
   TEACHER_TESTER_REMOVED: "Took a teacher off a course they were testing",
   COURSE_QUESTION_ANSWERED: "Answered a learner's question",
@@ -192,28 +193,84 @@ export function targetText(row: Pick<ActivityRow, "entityLabel" | "metadata">): 
 const SHOWN_LENGTH = 220;
 // Details that only repeat what the row already says.
 const SKIPPED_KEYS = new Set(["name", "title", "fileName", "trainee", "employeeCode"]);
+/** Database ids that are shown as what they stand for, when the page has looked them up. */
+const LOOKED_UP: Record<string, string> = { courseId: "course", classroomId: "classroom" };
 
-const NAMES_IN_LIST = 5;
+/** One detail of an entry. `items` is the full list behind a list of people or things; `text` is what shows without opening it. */
+export type ActivityDetail = { label: string; text: string; items?: string[] };
 
-/** A list in words: the people or things by name where they have one ("3: Asha Rao, ..."), otherwise how many. */
-function listText(items: unknown[]): string {
-  const names = items.flatMap((item) => (isRecord(item) && typeof item.name === "string" ? [typeof item.employeeCode === "string" ? `${item.name} (${item.employeeCode})` : item.name] : []));
-  if (!names.length || names.length !== items.length) return String(items.length);
-  const rest = names.length - NAMES_IN_LIST;
-  return `${names.slice(0, NAMES_IN_LIST).join(", ")}${rest > 0 ? ` and ${rest} more` : ""}`;
+/** Names shown before a list has to be opened. */
+export const NAMES_IN_LIST = 3;
+
+const words = (key: string) => key.replace(/([A-Z])/g, " $1").toLowerCase();
+const plainValue = (value: unknown) => (typeof value === "boolean" ? (value ? "yes" : "no") : String(value));
+
+/** One person or thing of a list: its name (and code), and in the opened list whatever else was saved about it. */
+function itemName(item: unknown): string | null {
+  if (typeof item === "string" && item.trim()) return item;
+  if (!isRecord(item) || typeof item.name !== "string") return null;
+  const code = typeof item.employeeCode === "string" ? ` (${item.employeeCode})` : "";
+  return `${item.name}${code}${item.teacherPreview === true ? " (Teacher)" : ""}`;
 }
 
-/** The rest of a row's details as "key: value" pairs, short enough for a table cell. Lists are named, or counted. */
-export function detailsText(metadata: unknown): string {
-  if (!isRecord(metadata)) return "";
-  const parts: string[] = [];
+function itemFull(item: unknown): string {
+  const name = itemName(item)!;
+  if (!isRecord(item)) return name;
+  const rest = Object.entries(item).flatMap(([key, value]) =>
+    ["name", "employeeCode", "teacherPreview"].includes(key) || key.endsWith("Id") || value === null || value === undefined || value === "" ? []
+      : [`${words(key)}: ${plainValue(value).toLowerCase().replaceAll("_", " ")}`]);
+  return rest.length ? `${name} - ${rest.join(", ")}` : name;
+}
+
+/**
+ * The rest of an entry's details, ready for the page: people and things by name with the whole list to open, plain facts
+ * as they are, and ids only when `lookup` can say what they stand for (an id means nothing to a reader).
+ */
+export function activityDetails(metadata: unknown, lookup: Map<string, string> = new Map()): ActivityDetail[] {
+  if (!isRecord(metadata)) return [];
+  const listSizes = new Set(Object.values(metadata).flatMap((value) => (Array.isArray(value) ? [value.length] : [])));
+  const details: ActivityDetail[] = [];
   for (const [key, value] of Object.entries(metadata)) {
     if (SKIPPED_KEYS.has(key) || value === null || value === undefined || value === "") continue;
-    const label = key.replace(/([A-Z])/g, " $1").toLowerCase();
-    if (Array.isArray(value)) parts.push(`${label}: ${listText(value)}`);
-    else if (isRecord(value)) parts.push(`${label}: ${Object.keys(value).length} item${Object.keys(value).length === 1 ? "" : "s"}`);
-    else parts.push(`${label}: ${String(value)}`);
+    if (LOOKED_UP[key]) {
+      const known = lookup.get(String(value));
+      if (known) details.push({ label: LOOKED_UP[key], text: known });
+      continue;
+    }
+    if (key.endsWith("Id") || key.endsWith("Ids")) continue;
+    // "count: 3" beside the three names says nothing new.
+    if (key === "count" && typeof value === "number" && listSizes.has(value)) continue;
+    const label = words(key);
+    if (Array.isArray(value)) {
+      if (!value.length) continue;
+      const names = value.map(itemName);
+      if (names.some((name) => name === null)) { details.push({ label, text: String(value.length) }); continue; }
+      const rest = names.length - NAMES_IN_LIST;
+      const items = value.map(itemFull);
+      details.push({
+        label: names.length > 1 ? `${label} (${names.length})` : label,
+        text: `${names.slice(0, NAMES_IN_LIST).join(", ")}${rest > 0 ? ` and ${rest} more` : ""}`,
+        // Opened only when there is more to read than already shows.
+        ...(rest > 0 || items.some((item, index) => item !== names[index]) ? { items } : {}),
+      });
+    } else if (isRecord(value)) {
+      const size = Object.keys(value).length;
+      details.push({ label, text: `${size} item${size === 1 ? "" : "s"}` });
+    } else {
+      const text = plainValue(value);
+      details.push({ label, text: text.length > SHOWN_LENGTH ? `${text.slice(0, SHOWN_LENGTH - 1)}…` : text });
+    }
   }
-  const text = parts.join(" · ");
-  return text.length > SHOWN_LENGTH ? `${text.slice(0, SHOWN_LENGTH - 1)}…` : text;
+  return details;
 }
+
+/** Everything an entry's details say, for the search box: every name in a list, not only the ones that show. */
+export function detailsSearchText(details: ActivityDetail[]): string {
+  return details.map((detail) => `${detail.label} ${detail.items?.join(" ") ?? detail.text}`).join(" ");
+}
+
+/**
+ * Entries written before enrolments saved the names: how far before the entry its enrolments were made. The names are
+ * then read back from the enrolments themselves (lib/activity-names).
+ */
+export const ENROLMENT_WINDOW_SECONDS: Record<string, number> = { EMPLOYEES_ENROLLED: 10, COURSE_ROSTER_ENROLLED: 120 };

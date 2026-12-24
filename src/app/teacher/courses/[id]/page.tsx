@@ -70,6 +70,12 @@ export default async function TeacherCourse({ params }: { params: Promise<{ id: 
     },
   });
   if (!course) notFound();
+  // Teachers testing the course: in the learner list marked (Teacher), and in no count, score or topper.
+  const testers = await db.enrollment.findMany({
+    where: { courseId: id, isTeacherPreview: true },
+    select: { id: true, status: true, employee: { select: { name: true, employeeCode: true } } },
+    orderBy: { employee: { name: "asc" } },
+  });
   const offlineNotes = await loadQuizOfflineNotes(course.id);
   const aiLearners = await loadAiHistoryLearners(id);
   const teacherLearners = await loadTeacherQaLearners(id, viewer);
@@ -206,7 +212,8 @@ export default async function TeacherCourse({ params }: { params: Promise<{ id: 
         </CollapsibleCard>
         <CollapsibleCard title="Learners" summary={`${course.enrollments.length} enrolled`} defaultOpen>{scope.scoped && <p className="message">Showing only your classroom{ownedClassrooms.length > 1 ? "s" : ""}: {ownedClassrooms.map((room) => room.name).join(", ")}.</p>}{course.hasPendingChanges && course.status === "PUBLISHED" && <p className="message">Learners continue seeing the current version until approved changes are published.</p>}{!course.isActive && <p className="message">This course is inactive for new enrolments, but enrolled learners can still see it.</p>}<div className="table-wrap"><table><thead><tr><th>Name</th><th>Classroom</th><th>Progress</th></tr></thead><tbody>
         {course.enrollments.map((enrollment) => <tr key={enrollment.id}><td>{enrollment.employee.name}<br/><small>{enrollment.employee.employeeCode}</small></td><td>{enrollment.classroom?.name ?? <span className="muted">Unassigned</span>}</td><td><span className="badge">{enrollment.status.replaceAll("_", " ")}</span></td></tr>)}
-        {!course.enrollments.length && <tr><td colSpan={3}>No learners enrolled.</td></tr>}
+        {testers.map((tester) => <tr key={tester.id}><td>{tester.employee.name} (Teacher)<br/><small>{tester.employee.employeeCode}</small></td><td><span className="muted">Testing the course</span></td><td><span className="badge">{tester.status.replaceAll("_", " ")}</span></td></tr>)}
+        {!course.enrollments.length && !testers.length && <tr><td colSpan={3}>No learners enrolled.</td></tr>}
       </tbody></table></div></CollapsibleCard>{course.leaderboardEnabled && <CollapsibleCard title="Toppers" className="topper-panel" summary={`${(assessmentLeaderboard.length ? assessmentLeaderboard : progressLeaderboard).length} ranked`}><p className="muted">{assessmentLeaderboard.length ? "Formula: assessment score 70% + speed 30%. Assessment score is averaged across every quiz-eligible module attempted." : "Formula: progress score 70% + speed score 30%."}</p><ol className="leaderboard-list">{(assessmentLeaderboard.length ? assessmentLeaderboard : progressLeaderboard).map((row) => <li key={row.enrollmentId}><strong>{row.employeeName}</strong><span>{row.rankScore}% - {formatDuration(row.completionSeconds)}</span></li>)}</ol>{!(assessmentLeaderboard.length ? assessmentLeaderboard : progressLeaderboard).length && <p>No learner progress yet.</p>}</CollapsibleCard>}
         <TeacherEvaluationPanel collapsible courseId={course.id} learners={course.enrollments.map((enrollment) => ({
           employeeId: enrollment.employeeId,

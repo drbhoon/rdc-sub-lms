@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ACTIVITY_DAYS, actionLabel, activityCutoff, actorText, detailsText, NOT_STAFF_ACTIONS, targetText } from "./activity-log";
+import { ACTIVITY_DAYS, actionLabel, activityCutoff, activityDetails, actorText, detailsSearchText, NOT_STAFF_ACTIONS, targetText } from "./activity-log";
 
 describe("activityCutoff", () => {
   it("keeps exactly seven days", () => {
@@ -22,13 +22,25 @@ describe("actionLabel", () => {
   });
 });
 
-describe("detailsText for removed learners", () => {
-  it("names who was removed, not just how many", () => {
-    expect(detailsText({ learners: [{ name: "Asha Rao", employeeCode: "E1", status: "COMPLETED" }] })).toBe("learners: Asha Rao (E1)");
+describe("activityDetails for a list of people", () => {
+  it("names one person without repeating the count, and opens to say more", () => {
+    expect(activityDetails({ count: 1, learners: [{ name: "Asha Rao", employeeCode: "E1", status: "NOT_STARTED", lessonsCompleted: 0 }] }))
+      .toEqual([{ label: "learners", text: "Asha Rao (E1)", items: ["Asha Rao (E1) - status: not started, lessons completed: 0"] }]);
   });
-  it("counts a long list after the first five", () => {
-    const learners = Array.from({ length: 7 }, (_, i) => ({ name: `P${i + 1}` }));
-    expect(detailsText({ learners })).toBe("learners: P1, P2, P3, P4, P5 and 2 more");
+  it("shows three names and keeps every name in the opened list and the search", () => {
+    const learners = Array.from({ length: 5 }, (_, i) => ({ name: `P${i + 1}`, employeeCode: `E${i + 1}` }));
+    const details = activityDetails({ count: 5, learners });
+    expect(details).toHaveLength(1);
+    expect(details[0].label).toBe("learners (5)");
+    expect(details[0].text).toBe("P1 (E1), P2 (E2), P3 (E3) and 2 more");
+    expect(details[0].items).toHaveLength(5);
+    expect(detailsSearchText(details)).toContain("P5 (E5)");
+  });
+  it("marks a teacher who was testing the course", () => {
+    expect(activityDetails({ learners: [{ name: "Meera", employeeCode: "T1", teacherPreview: true }] })[0].text).toBe("Meera (T1) (Teacher)");
+  });
+  it("names plain lists, and leaves out empty ones", () => {
+    expect(activityDetails({ courses: ["Safety", "Quality"], removed: [] })).toEqual([{ label: "courses (2)", text: "Safety, Quality" }]);
   });
 });
 
@@ -59,15 +71,19 @@ describe("targetText", () => {
   });
 });
 
-describe("detailsText", () => {
-  it("lists plain values and turns lists into counts", () => {
-    const text = detailsText({ count: 3, learners: [{}, {}, {}], reason: "left the company", name: "not repeated" });
-    expect(text).toBe("count: 3 · learners: 3 · reason: left the company");
+describe("activityDetails", () => {
+  it("lists plain values and counts what cannot be named", () => {
+    expect(activityDetails({ count: 4, pairs: [{}, {}, {}], reason: "left the company", opened: true, name: "not repeated" })).toEqual([
+      { label: "count", text: "4" }, { label: "pairs", text: "3" }, { label: "reason", text: "left the company" }, { label: "opened", text: "yes" },
+    ]);
+  });
+  it("shows a course by name and never a bare id", () => {
+    expect(activityDetails({ courseId: "c1", classroomId: "gone", lessonId: "l1", score: 80 }, new Map([["c1", "RFTDP"]]))).toEqual([{ label: "course", text: "RFTDP" }, { label: "score", text: "80" }]);
   });
   it("is empty for nothing", () => {
-    expect(detailsText(null)).toBe("");
+    expect(activityDetails(null)).toEqual([]);
   });
-  it("is cut short for a table cell", () => {
-    expect(detailsText({ note: "x".repeat(500) }).length).toBeLessThanOrEqual(220);
+  it("cuts a very long note", () => {
+    expect(activityDetails({ note: "x".repeat(500) })[0].text.length).toBeLessThanOrEqual(220);
   });
 });

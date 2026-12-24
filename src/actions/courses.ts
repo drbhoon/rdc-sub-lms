@@ -111,10 +111,11 @@ export async function updateCourseTeachers(_: { message?: string }, formData: Fo
     if (teacherCount !== teacherIds.length) return { message: "One or more selected teachers are not eligible." };
   }
   let added: string[] = [];
+  let removed: string[] = [];
   await db.$transaction(async (tx) => {
     const before = new Set((await tx.courseTeacher.findMany({ where: { courseId }, select: { userId: true } })).map((row) => row.userId));
     added = teacherIds.filter((userId) => !before.has(userId));
-    const removed = [...before].filter((userId) => !teacherIds.includes(userId));
+    removed = [...before].filter((userId) => !teacherIds.includes(userId));
     await tx.courseTeacher.deleteMany({ where: teacherIds.length ? { courseId, userId: { notIn: teacherIds } } : { courseId } });
     for (const userId of teacherIds) {
       await tx.courseTeacher.upsert({
@@ -139,7 +140,9 @@ export async function updateCourseTeachers(_: { message?: string }, formData: Fo
         .catch((error) => console.error(`[ilt-invite] ${courseId}:`, error instanceof Error ? error.message : error));
     });
   }
-  await audit(actor.id, "COURSE_TEACHERS_UPDATED", "Course", courseId, { teacherCount: teacherIds.length });
+  const changed = await db.user.findMany({ where: { id: { in: [...added, ...removed] } }, select: { id: true, email: true, employee: { select: { name: true } } } });
+  const teacherNames = (ids: string[]) => changed.filter((user) => ids.includes(user.id)).map((user) => user.employee?.name ?? user.email);
+  await audit(actor.id, "COURSE_TEACHERS_UPDATED", "Course", courseId, { added: teacherNames(added), removed: teacherNames(removed), teachersNow: teacherIds.length });
   revalidatePath("/admin/courses");
   revalidatePath(`/admin/courses/${courseId}`);
   revalidatePath("/teacher/courses");
@@ -247,7 +250,7 @@ export async function enrollEmployees(formData: FormData) {
   if (!course.isActive) throw new Error("Inactive courses cannot receive new learner enrollments.");
   const eligible = await db.employee.findMany({
     where: eligibleLearnerForCourseWhere(employeeIds),
-    select: { id: true, name: true, email: true },
+    select: { id: true, name: true, email: true, employeeCode: true },
   });
   const existing = await db.enrollment.findMany({ where: { courseId, employeeId: { in: eligible.map((employee) => employee.id) } }, select: { employeeId: true } });
   const existingIds = new Set(existing.map((enrollment) => enrollment.employeeId));
@@ -256,7 +259,9 @@ export async function enrollEmployees(formData: FormData) {
     await db.$transaction(newEmployees.map(({ id }) => db.enrollment.create({ data: { employeeId: id, courseId } })));
     queueEnrollmentEmails(newEmployees, course);
   }
-  await audit(actor.id, "EMPLOYEES_ENROLLED", "Course", courseId, { count: newEmployees.length });
+  await audit(actor.id, "EMPLOYEES_ENROLLED", "Course", courseId, {
+    count: newEmployees.length, learners: newEmployees.map(({ name, employeeCode }) => ({ name, employeeCode })),
+  });
   revalidatePath(`/admin/courses/${courseId}`);
   revalidatePath("/admin/employees");
   return { message: `${newEmployees.length} employee(s) enrolled. ${eligible.length - newEmployees.length} were already enrolled or not eligible.` };
@@ -302,7 +307,8 @@ export async function enrollFromTemplate(_: EnrollmentImportState, formData: For
   queueEnrollmentEmails(newlyEnrolled, course);
 
   await audit(actor.id, "COURSE_ROSTER_ENROLLED", "Course", courseId, {
-    fileName: file.name, created, enrolled, alreadyEnrolled, skippedNoEmail, errors: rowErrors.length,
+    fileName: file.name, learners: newlyEnrolled.map(({ name, employeeCode }) => ({ name, employeeCode })),
+    created, enrolled, alreadyEnrolled, skippedNoEmail, errors: rowErrors.length,
   });
   revalidatePath(`/admin/courses/${courseId}`);
   revalidatePath("/admin/employees");
@@ -345,7 +351,7 @@ export async function enrollEmployeeInCourses(_: { message?: string }, formData:
     await db.$transaction(newCourses.map((course) => db.enrollment.create({ data: { employeeId, courseId: course.id } })));
     for (const course of newCourses) queueEnrollmentEmails([employee], course);
   }
-  await audit(actor.id, "EMPLOYEE_ENROLLED_IN_COURSES", "Employee", employeeId, { count: newCourses.length });
+  await audit(actor.id, "EMPLOYEE_ENROLLED_IN_COURSES", "Employee", employeeId, { count: newCourses.length, courses: newCourses.map((course) => course.title) });
   revalidatePath("/admin/employees");
   revalidatePath("/admin/courses");
   for (const course of newCourses) revalidatePath(`/admin/courses/${course.id}`);
@@ -362,6 +368,8 @@ export async function deleteCourse(_: { message?: string }, formData: FormData):
     where: { id: courseId },
     include: {
       contents: { include: { lessons: { select: { pageAssetKeys: true } } } },
+      // Named in the activity history: once the course is gone nothing else says who was on it.
+      enrollments: { select: { isTeacherPreview: true, employee: { select: { name: true, employeeCode: true } } }, orderBy: { employee: { name: "asc" } } },
     },
   });
   if (!course) return { message: "Course not found." };
@@ -376,7 +384,10 @@ export async function deleteCourse(_: { message?: string }, formData: FormData):
     }
   }
   await db.course.delete({ where: { id: courseId } });
-  await audit(actor.id, "COURSE_DELETED", "Course", courseId, { title: course.title });
+  await audit(actor.id, "COURSE_DELETED", "Course", courseId, {
+    title: course.title,
+    learnersRemoved: course.enrollments.map((row) => ({ ...row.employee, ...(row.isTeacherPreview ? { teacherPreview: true } : {}) })),
+  });
   await Promise.allSettled([...storedKeys].map((key) => storage.delete(key)));
   revalidatePath("/", "layout");
   redirect("/admin/courses");

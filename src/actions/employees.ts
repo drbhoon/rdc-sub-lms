@@ -432,8 +432,9 @@ export async function archiveNotInMaster(_: { message?: string }, formData: Form
   if (!cutoff) return { message: "Run “Sync Employee Data with Master” first, so it is known who is in the master." };
   // Checked again here, not trusted from the page: only people still not in the master, and never staff with roles.
   const allowed = await notInMasterArchivable(cutoff, ids, actor.employeeId);
+  const people = await db.employee.findMany({ where: { id: { in: allowed } }, select: { name: true, employeeCode: true }, orderBy: { name: "asc" } });
   const moved = await archiveEmployees(allowed, REASON_NOT_IN_MASTER);
-  await audit(actor.id, "EMPLOYEES_BULK_ARCHIVED", "Employee", undefined, { asked: ids.length, archived: moved });
+  await audit(actor.id, "EMPLOYEES_BULK_ARCHIVED", "Employee", undefined, { asked: ids.length, archived: moved, employees: people });
   revalidatePath("/admin/employees");
   const left = ids.length - allowed.length;
   return { message: `${moved} moved to the Archive.${left ? ` ${left} left alone (in the master now, or a Teacher / Super Admin, or you).` : ""} You can restore anyone from the Archive tab.` };

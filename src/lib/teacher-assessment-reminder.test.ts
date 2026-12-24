@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { planTeacherReminders, teacherReminderMessage, type ReminderCourse, type ReminderTeacher } from "./teacher-assessment-reminder";
+import { lastReminded, planTeacherReminders, teacherReminderMessage, type ReminderCourse, type ReminderTeacher } from "./teacher-assessment-reminder";
 
 const teachers = new Map<string, ReminderTeacher>([
   ["t1", { userId: "t1", name: "Meera", email: "meera@rdc.in" }],
   ["t2", { userId: "t2", name: "Anil", email: "anil@rdc.in" }],
 ]);
 
-const learner = (name: string, over: Partial<ReminderCourse["learners"][number]> = {}) => ({ name, employeeCode: name.slice(0, 2).toUpperCase(), classroomTeacherUserId: null, assessed: false, ...over });
+const learner = (name: string, over: Partial<ReminderCourse["learners"][number]> = {}) => ({ enrollmentId: `e-${name}`, classroomName: null, enrolledAt: new Date("2026-12-01T00:00:00Z"), name, employeeCode: name.slice(0, 2).toUpperCase(), classroomTeacherUserId: null, assessed: false, ...over });
 const course = (over: Partial<ReminderCourse>): ReminderCourse => ({ id: "c1", title: "RFTDP", learners: [], teacherUserIds: ["t1"], classroomOwnerIds: [], ...over });
 
 describe("planTeacherReminders", () => {
@@ -52,6 +52,30 @@ describe("planTeacherReminders", () => {
     ], teachers);
     expect(plan.targets).toHaveLength(1);
     expect(plan.targets[0].courses.map((c) => c.title)).toEqual(["RFTDP", "Batching"]);
+  });
+});
+
+describe("the learner-wise list", () => {
+  const plan = planTeacherReminders([course({
+    teacherUserIds: ["t1", "t2"], classroomOwnerIds: ["t1"],
+    learners: [learner("Ravi", { classroomTeacherUserId: "t1", classroomName: "Room A" }), learner("Sita"), learner("Done", { assessed: true })],
+  }), course({ id: "c2", title: "Other", teacherUserIds: [], learners: [learner("Tara")] })], teachers);
+
+  it("lists each waiting learner with who can assess them, including those nobody can", () => {
+    expect(plan.waiting.map((row) => [row.name, row.courseTitle, row.teachers.map((t) => t.name)])).toEqual([["Ravi", "RFTDP", ["Meera"]], ["Sita", "RFTDP", ["Anil"]], ["Tara", "Other", []]]);
+  });
+
+  it("says when a learner's teacher was last reminded", () => {
+    const [ravi, sita, tara] = plan.waiting;
+    const at = (day: number) => new Date(Date.UTC(2026, 11, day));
+    const all = { at: at(10), courseId: null, learnerOf: null, teacherIds: ["t1"] };
+    expect(lastReminded(ravi, [all, { at: at(12), courseId: null, learnerOf: ravi.enrollmentId, teacherIds: ["t1"] }])).toEqual(at(12));
+    expect(lastReminded(ravi, [all])).toEqual(at(10));
+    // Sita's teacher was not among those e-mailed; Tara has none; and a reminder before someone joined was not about them.
+    expect(lastReminded(sita, [all])).toBeNull();
+    expect(lastReminded(tara, [{ ...all, teacherIds: null }])).toBeNull();
+    expect(lastReminded({ ...ravi, enrolledAt: at(11) }, [all])).toBeNull();
+    expect(lastReminded(ravi, [{ ...all, courseId: "c2" }])).toBeNull();
   });
 });
 

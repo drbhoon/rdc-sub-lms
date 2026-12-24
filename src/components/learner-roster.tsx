@@ -6,6 +6,8 @@ import { withBase } from "@/lib/base-path";
 
 export type RosterRow = {
   enrollmentId: string;
+  /** A teacher testing the course: listed with the learners and marked, but not one of them. */
+  isTeacher: boolean;
   employeeId: string;
   name: string;
   employeeCode: string;
@@ -37,7 +39,8 @@ export function LearnerRoster({ courseId, rows, canViewAs = false }: { courseId:
   // Only ticks that are still on the page count: once a removal has refreshed
   // the list, a stale id must not keep the button looking armed.
   const live = useMemo(() => rows.filter((row) => picked.has(row.enrollmentId)), [rows, picked]);
-  const started = live.filter((row) => row.lessonsDone > 0 || row.quizAttempts > 0).length;
+  const teachers = live.filter((row) => row.isTeacher).length;
+  const started = live.filter((row) => !row.isTeacher && (row.lessonsDone > 0 || row.quizAttempts > 0)).length;
 
   function toggle(id: string) {
     setPicked((previous) => {
@@ -65,7 +68,7 @@ export function LearnerRoster({ courseId, rows, canViewAs = false }: { courseId:
         {rows.map((row) => <tr key={row.enrollmentId}>
           <td><input type="checkbox" checked={picked.has(row.enrollmentId)}
             onChange={() => toggle(row.enrollmentId)} aria-label={`Select ${row.name}`} /></td>
-          <td><strong>{row.name}</strong><br /><span className="muted">{row.employeeCode}</span></td>
+          <td><strong>{row.name}{row.isTeacher && " (Teacher)"}</strong><br /><span className="muted">{row.employeeCode}</span></td>
           <td>{row.email}</td>
           <td>{row.company}</td>
           <td>{row.classroom ?? <span className="muted">Unassigned</span>}</td>
@@ -74,7 +77,7 @@ export function LearnerRoster({ courseId, rows, canViewAs = false }: { courseId:
           <td>{row.lessonsDone}/{row.totalLessons} lessons{row.quizAttempts > 0 ? <><br /><span className="muted">{row.quizAttempts} quiz attempt{row.quizAttempts === 1 ? "" : "s"}</span></> : null}</td>
           <td className="roster-links">
             {canViewAs && <a href={withBase(`/api/view-as/start?employee=${row.employeeId}`)}>View as learner</a>}
-            {row.status === "COMPLETED" && <>{canViewAs && <br />}<a href={withBase(`/api/courses/${courseId}/certificate?employee=${row.employeeId}`)}>Download certificate</a></>}
+            {row.status === "COMPLETED" && !row.isTeacher && <>{canViewAs && <br />}<a href={withBase(`/api/courses/${courseId}/certificate?employee=${row.employeeId}`)}>Download certificate</a></>}
           </td>
         </tr>)}
         {!rows.length && <tr><td colSpan={9}>No learners match.</td></tr>}
@@ -85,6 +88,7 @@ export function LearnerRoster({ courseId, rows, canViewAs = false }: { courseId:
       <p className="muted">
         {live.length} selected.
         {started > 0 && ` ${started} of them ${started === 1 ? "has" : "have"} started: removing them deletes their lesson progress on this course. Quiz results and feedback already given are kept.`}
+        {teachers > 0 && ` ${teachers} ${teachers === 1 ? "is a teacher" : "are teachers"} testing the course: their test progress and test scores are deleted.`}
       </p>
       <label className="checkbox"><input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} />Confirm: remove the selected learners from this course</label>
       {state.message && <p className="message">{state.message}</p>}

@@ -211,9 +211,9 @@ export async function markIltAttendance(formData: FormData): Promise<void> {
   const present = new Set(formData.getAll("present").map(String));
   const enrollments = await db.enrollment.findMany({
     where: { courseId: session.courseId, ...learnersOnly },
-    select: { id: true, iltAttendance: { where: { sessionId }, select: { status: true } } },
+    select: { id: true, employee: { select: { name: true, employeeCode: true } }, iltAttendance: { where: { sessionId }, select: { status: true } } },
   });
-  let marked = 0;
+  const marked: { name: string; employeeCode: string; attendance: string }[] = [];
   for (const enrollment of enrollments) {
     const status = present.has(enrollment.id) ? "PRESENT" : "ABSENT";
     if (enrollment.iltAttendance[0]?.status === status) continue;
@@ -223,7 +223,7 @@ export async function markIltAttendance(formData: FormData): Promise<void> {
       create: { sessionId, enrollmentId: enrollment.id, status, markedById: actor.id, markedAt: new Date() },
     });
     await setLessonCompletion(enrollment.id, session.lessonId, status === "PRESENT");
-    marked += 1;
+    marked.push({ ...enrollment.employee, attendance: status });
   }
   await audit(actor.id, "ILT_ATTENDANCE_MARKED", "IltSession", sessionId, { changed: marked, present: present.size });
   revalidateCourse(session.courseId);

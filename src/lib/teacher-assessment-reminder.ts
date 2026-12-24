@@ -8,6 +8,9 @@
  */
 
 export type ReminderLearner = {
+  enrollmentId: string;
+  classroomName: string | null;
+  enrolledAt: Date;
   name: string;
   employeeCode: string;
   /** The teacher of the learner's classroom, if they are in one that has a teacher. */
@@ -33,7 +36,22 @@ export type ReminderTarget = {
   courses: { id: string; title: string; learners: { name: string; employeeCode: string }[] }[];
 };
 
+/** One learner still waiting for a Teacher assessment, and who can give it. */
+export type WaitingLearner = {
+  enrollmentId: string;
+  courseId: string;
+  courseTitle: string;
+  name: string;
+  employeeCode: string;
+  classroomName: string | null;
+  enrolledAt: Date;
+  /** Empty when nobody on the course can assess them. */
+  teachers: ReminderTeacher[];
+};
+
 export type ReminderPlan = {
+  /** Learner by learner, course after course: what the One Click Reminder page lists. */
+  waiting: WaitingLearner[];
   targets: ReminderTarget[];
   /** Courses where learners are still unassessed but no teacher can assess them. */
   unassigned: { courseId: string; title: string; count: number }[];
@@ -44,6 +62,7 @@ export type ReminderPlan = {
 export function planTeacherReminders(courses: ReminderCourse[], teachers: Map<string, ReminderTeacher>): ReminderPlan {
   const byTeacher = new Map<string, ReminderTarget>();
   const unassigned: ReminderPlan["unassigned"] = [];
+  const waiting: WaitingLearner[] = [];
   let learnersPending = 0;
 
   for (const course of courses) {
@@ -56,6 +75,10 @@ export function planTeacherReminders(courses: ReminderCourse[], teachers: Map<st
       if (learner.assessed) continue;
       learnersPending += 1;
       const responsible = learner.classroomTeacherUserId && assigned.has(learner.classroomTeacherUserId) ? [learner.classroomTeacherUserId] : seeAll;
+      waiting.push({
+        enrollmentId: learner.enrollmentId, courseId: course.id, courseTitle: course.title, name: learner.name, employeeCode: learner.employeeCode,
+        classroomName: learner.classroomName, enrolledAt: learner.enrolledAt, teachers: responsible.map((id) => teachers.get(id)!),
+      });
       if (!responsible.length) { nobody += 1; continue; }
       for (const userId of responsible) {
         const target = byTeacher.get(userId) ?? { teacher: teachers.get(userId)!, courses: [] };
@@ -69,7 +92,7 @@ export function planTeacherReminders(courses: ReminderCourse[], teachers: Map<st
   }
 
   const targets = [...byTeacher.values()].sort((a, b) => a.teacher.name.localeCompare(b.teacher.name));
-  return { targets, unassigned, learnersPending };
+  return { targets, unassigned, learnersPending, waiting };
 }
 
 function escapeHtml(value: string) {
@@ -112,4 +135,20 @@ export function teacherReminderMessage(target: ReminderTarget, appUrl: string) {
     + target.courses.map((course) => `<p><strong>${escapeHtml(course.title)}</strong>: ${course.learners.length} learner${course.learners.length === 1 ? "" : "s"} still to assess<br/>${escapeHtml(namesLine(course.learners))}<br/><a href="${link(course.id)}">Open the Teacher assessment</a></p>`).join("")
     + "<p>Regards,<br/>RDC Learning</p>";
   return { subject, text, html };
+}
+
+/** A reminder that went out, as the activity log keeps it. `learnerOf` is set when it was about one learner only. */
+export type SentReminder = { at: Date; courseId: string | null; learnerOf: string | null; teacherIds: string[] | null };
+
+/** When this learner's teacher was last reminded about them, or null. A bulk reminder counts only if it was sent after they joined, to one of their teachers. */
+export function lastReminded(learner: WaitingLearner, sent: SentReminder[]): Date | null {
+  let latest: Date | null = null;
+  for (const item of sent) {
+    const about = item.learnerOf
+      ? item.learnerOf === learner.enrollmentId
+      : (item.courseId === null || item.courseId === learner.courseId) && item.at >= learner.enrolledAt
+        && learner.teachers.length > 0 && (item.teacherIds === null || learner.teachers.some((teacher) => item.teacherIds!.includes(teacher.userId)));
+    if (about && (!latest || item.at > latest)) latest = item.at;
+  }
+  return latest;
 }

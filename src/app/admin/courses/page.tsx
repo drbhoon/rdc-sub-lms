@@ -6,7 +6,7 @@ import { createCourse } from "@/actions/courses";
 import { ActionForm } from "@/components/action-form";
 import { CollapsibleCard } from "@/components/collapsible-card";
 import { coverFor } from "@/lib/course-cover";
-import { InactiveCourses } from "@/components/inactive-courses";
+import { CourseSearch } from "@/components/course-search";
 import { db } from "@/lib/db";
 import { requireRole } from "@/lib/session";
 import { eligibleTeacherWhere } from "@/lib/teacher-eligibility";
@@ -31,8 +31,6 @@ export default async function CoursesPage() {
     }),
   ]);
 
-  const active = courses.filter((course) => course.isActive);
-  const inactive = courses.filter((course) => !course.isActive);
   const card = (course: (typeof courses)[number]) => <div className={`course-tile${course.isActive ? "" : " inactive-card"}`} key={course.id}>
     <div className="tile-cover" style={{ background: coverFor(course.title) }}>
       <span className="tile-category">{course.category}</span>
@@ -57,11 +55,12 @@ export default async function CoursesPage() {
     <div className="two-col">
       <section className="card">
         <h2>Course catalogue</h2>
-        <InactiveCourses count={inactive.length}>{inactive.map(card)}</InactiveCourses>
-        <div className="tile-grid">
-          {active.map(card)}
-          {!active.length && <p>{courses.length ? "No active courses." : "No courses created."}</p>}
-        </div>
+        <CourseSearch empty="No courses created." courses={courses.map((course) => ({
+          id: course.id,
+          inactive: !course.isActive,
+          text: [course.title, course.category, course.status.replaceAll("_", " "), ...course.companies.map((item) => item.company.name), ...course.teachers.map((item) => item.user.employee?.name ?? item.user.email)].join(" "),
+          card: card(course),
+        }))} />
       </section>
 
       <aside>

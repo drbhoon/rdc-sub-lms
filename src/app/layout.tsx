@@ -34,6 +34,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
       { href: "/admin/reports", label: "Reports" },
       hasRole(user, "SUPER_ADMIN") ? { href: "/admin/employees", label: "Employees" } : { href: "/admin/assign", label: "Assign courses" },
       { href: "/admin/courses", label: "Courses" },
+      { href: "/admin/reminders", label: "One Click Reminder" },
     );
     // Who did what in the last seven days: the Super Admin's own check on the other administrators.
     if (hasRole(user, "SUPER_ADMIN")) navItems.push({ href: "/admin/activity", label: "Activity history" });

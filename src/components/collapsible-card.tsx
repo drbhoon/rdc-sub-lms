@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 /**
  * A card whose heading folds it open and shut.
@@ -23,7 +23,15 @@ export function CollapsibleCard({ title, summary, defaultOpen = false, id, class
   children: React.ReactNode;
 }) {
   const [open, setOpen] = useState(defaultOpen);
+  // A link to this card (…#teacher-assessment, as the reminder e-mails use) opens it, not just scrolls to it.
+  const card = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    if (!id || window.location.hash !== `#${id}` || !card.current) return;
+    card.current.open = true;
+    card.current.scrollIntoView();
+  }, [id]);
   return <details
+    ref={card}
     className={`card collapsible${className ? ` ${className}` : ""}`}
     id={id}
     open={open}

@@ -72,6 +72,7 @@ export default async function CourseAdminPage({ params, searchParams }: { params
   if (!course) notFound();
   const offlineNotes = await loadQuizOfflineNotes(course.id);
 
+  const testers = await db.enrollment.count({ where: { courseId: id, isTeacherPreview: true } });
   // What learners asked the AI and their teacher is read by a Super Admin or the teacher, not by an Admin.
   const aiLearners = isSuperAdmin ? await loadAiHistoryLearners(id) : [];
   const teacherLearners = isSuperAdmin ? await loadTeacherQaLearners(id, viewer) : [];
@@ -344,7 +345,7 @@ export default async function CourseAdminPage({ params, searchParams }: { params
         </div>
         </section>
         <aside className="form">
-          <div className="card"><p><Link className="button secondary" href={`/admin/courses/${course.id}/learners`}>{course.enrollments.length} enrolled learner{course.enrollments.length === 1 ? "" : "s"} - view and remove</Link></p></div>
+          <div className="card"><p><Link className="button secondary" href={`/admin/courses/${course.id}/learners`}>{course.enrollments.length} enrolled learner{course.enrollments.length === 1 ? "" : "s"}{testers ? ` and ${testers} teacher${testers === 1 ? "" : "s"} testing` : ""} - view and remove</Link></p></div>
         {course.leaderboardEnabled && <div className="card">
           <h2>Toppers</h2>
           <p className="muted">{assessmentLeaderboard.length ? "Formula: assessment score 70% + assessment speed 30%. Assessment score is averaged across every quiz-eligible module attempted." : "Formula: progress score 70% + speed score 30%."}</p>

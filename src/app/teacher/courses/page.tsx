@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { UserRole } from "@prisma/client";
-import { InactiveCourses } from "@/components/inactive-courses";
+import { CourseSearch } from "@/components/course-search";
 import { coverFor } from "@/lib/course-cover";
 import { db } from "@/lib/db";
 import { requireRole } from "@/lib/session";
@@ -11,12 +11,10 @@ export default async function TeacherCourses() {
   const isAdmin = user.roles.some((r) => r.role === "SUPER_ADMIN");
   const courses = await db.course.findMany({
     where: isAdmin ? {} : { teachers: { some: { userId: user.id } } },
-    include: { _count: { select: { enrollments: { where: learnersOnly }, contents: true } } },
+    include: { teachers: { include: { user: { include: { employee: true } } } }, companies: { include: { company: true } }, _count: { select: { enrollments: { where: learnersOnly }, contents: true } } },
     orderBy: { updatedAt: "desc" },
   });
 
-  const active = courses.filter((course) => course.isActive);
-  const inactive = courses.filter((course) => !course.isActive);
   const card = (course: (typeof courses)[number]) => <div className={`course-tile${course.isActive ? "" : " inactive-card"}`} key={course.id}>
     <div className="tile-cover" style={{ background: coverFor(course.title) }}>
       <span className="tile-category">{course.category}</span>
@@ -41,10 +39,11 @@ export default async function TeacherCourses() {
       <h1>Teacher</h1>
       <p><Link className="button secondary" href="/teacher/courses/ai">Create a course with AI</Link></p>
     </header>
-    <InactiveCourses count={inactive.length}>{inactive.map(card)}</InactiveCourses>
-    <div className="tile-grid">
-      {active.map(card)}
-      {!active.length && <p>{courses.length ? "No active courses." : "No courses are assigned to you."}</p>}
-    </div>
+    <CourseSearch empty="No courses are assigned to you." courses={courses.map((course) => ({
+      id: course.id,
+      inactive: !course.isActive,
+      text: [course.title, course.category, course.status.replaceAll("_", " "), ...course.companies.map((item) => item.company.name), ...course.teachers.map((item) => item.user.employee?.name ?? item.user.email)].join(" "),
+      card: card(course),
+    }))} />
   </main>;
 }
