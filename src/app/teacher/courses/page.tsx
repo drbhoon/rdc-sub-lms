@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { UserRole } from "@prisma/client";
+import { CompactCourseTile } from "@/components/compact-course-tile";
 import { CourseSearch } from "@/components/course-search";
 import { coverFor } from "@/lib/course-cover";
 import { db } from "@/lib/db";
@@ -15,7 +16,9 @@ export default async function TeacherCourses() {
     orderBy: { updatedAt: "desc" },
   });
 
-  const card = (course: (typeof courses)[number]) => <div className={`course-tile${course.isActive ? "" : " inactive-card"}`} key={course.id}>
+  // Small lines, three across, with the full tile on hover: the list runs past 100 courses.
+  const card = (course: (typeof courses)[number]) => <CompactCourseTile key={course.id} href={`/teacher/courses/${course.id}`} category={course.category}
+    title={course.title} cover={coverFor(course.title)} inactive={!course.isActive}><div className="course-tile">
     <div className="tile-cover" style={{ background: coverFor(course.title) }}>
       <span className="tile-category">{course.category}</span>
       <span className="tile-initial" aria-hidden="true">{course.title.charAt(0).toUpperCase()}</span>
@@ -31,7 +34,7 @@ export default async function TeacherCourses() {
         {!course.isActive && <span className="status-pill">Inactive</span>}
       </div>
     </div>
-  </div>;
+  </div></CompactCourseTile>;
 
   return <main className="container">
     <header className="home-head">

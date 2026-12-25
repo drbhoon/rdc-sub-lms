@@ -166,6 +166,7 @@ model Employee {
   company            Company               @relation(fields: [companyId], references: [id])
   user               User?
   enrollments        Enrollment[]
+  enrollmentRequests EnrollmentRequest[]
   assessmentAttempts AssessmentAttempt[]
   kaushalAttempts    KaushalAttempt[]
   /// Kaushal tests this person is the supervising manager of.
@@ -196,6 +197,7 @@ model User {
   answeredQuestions CourseQuestion[]
   evaluationsGiven  TeacherEvaluation[]
   auditLogs         AuditLog[]
+  enrollmentRequestsDecided EnrollmentRequest[]
   photo             UserPhoto?
   createdAt         DateTime            @default(now())
   updatedAt         DateTime            @updatedAt
@@ -276,6 +278,7 @@ model Course {
   teachers             CourseTeacher[]
   contents             CourseContent[]
   enrollments          Enrollment[]
+  enrollmentRequests   EnrollmentRequest[]
   assessments          Assessment[]
   feedbackForms        FeedbackForm[]
   aiInteractions       CourseAiInteraction[]
@@ -450,6 +453,34 @@ model Enrollment {
   kaushalSittings   KaushalSitting[]
   @@unique([employeeId, courseId])
   @@index([courseId, status])
+}
+
+enum EnrollmentRequestStatus {
+  PENDING
+  APPROVED
+  DECLINED
+}
+
+/// An employee asking to be put on a course. An Admin or Super Admin approves (which enrols them) or declines it.
+/// One row per employee and course: asking again after a decline reopens the same row.
+model EnrollmentRequest {
+  id          String                  @id @default(cuid())
+  employeeId  String
+  courseId    String
+  status      EnrollmentRequestStatus @default(PENDING)
+  /// Why they want it, in their own words. Optional.
+  reason      String?
+  requestedAt DateTime                @default(now())
+  decidedAt   DateTime?
+  decidedById String?
+  /// Told to the employee when a request is declined. Optional.
+  declineNote String?
+  employee    Employee                @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  course      Course                  @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  decidedBy   User?                   @relation(fields: [decidedById], references: [id], onDelete: SetNull)
+
+  @@unique([employeeId, courseId])
+  @@index([status, requestedAt])
 }
 
 model LessonProgress {

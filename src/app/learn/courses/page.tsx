@@ -51,6 +51,7 @@ export default async function MyCourses() {
     <header className="home-head">
       <p className="muted">{firstName ? `Hello, ${firstName}` : "Welcome"}</p>
       <h1>My courses</h1>
+      <p><Link className="button secondary" href="/learn/request">Request a course</Link></p>
     </header>
 
     {resume && <Link className="resume-card" href={`/learn/courses/${resume.enrollment.courseId}`}>
@@ -65,6 +66,6 @@ export default async function MyCourses() {
 
     {tiles.length
       ? <CourseTiles tiles={tiles} />
-      : <div className="card"><h2>No published courses</h2><p>Your assigned courses will appear here after teacher approval and publication.</p></div>}
+      : <div className="card"><h2>No published courses</h2><p>Your assigned courses will appear here after teacher approval and publication. You can also <Link href="/learn/request">ask to join a course</Link>.</p></div>}
   </main>;
 }

@@ -6,6 +6,7 @@ import { createCourse } from "@/actions/courses";
 import { ActionForm } from "@/components/action-form";
 import { CollapsibleCard } from "@/components/collapsible-card";
 import { coverFor } from "@/lib/course-cover";
+import { CompactCourseTile } from "@/components/compact-course-tile";
 import { CourseSearch } from "@/components/course-search";
 import { db } from "@/lib/db";
 import { requireRole } from "@/lib/session";
@@ -31,7 +32,9 @@ export default async function CoursesPage() {
     }),
   ]);
 
-  const card = (course: (typeof courses)[number]) => <div className={`course-tile${course.isActive ? "" : " inactive-card"}`} key={course.id}>
+  // Small lines, three across, with the full tile on hover: the list runs past 100 courses.
+  const card = (course: (typeof courses)[number]) => <CompactCourseTile key={course.id} href={`/admin/courses/${course.id}`} category={course.category}
+    title={course.title} cover={coverFor(course.title)} inactive={!course.isActive}><div className="course-tile">
     <div className="tile-cover" style={{ background: coverFor(course.title) }}>
       <span className="tile-category">{course.category}</span>
       <span className="tile-initial" aria-hidden="true">{course.title.charAt(0).toUpperCase()}</span>
@@ -48,7 +51,7 @@ export default async function CoursesPage() {
         {!course.isActive && <span className="status-pill">Inactive</span>}
       </div>
     </div>
-  </div>;
+  </div></CompactCourseTile>;
 
   return <main className="container">
     <AdminHero icon={BookOpen} title="Courses" subtitle="Create, publish and manage every course, its teachers and its learners." />

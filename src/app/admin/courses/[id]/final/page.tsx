@@ -61,9 +61,10 @@ export default async function FinalAssessmentPage({ params, searchParams }: {
     }),
     db.enrollment.count({ where: { courseId: id, classroomId: null, ...learnersOnly } }),
     db.enrollment.findMany({
+      // Teachers testing the course are listed too, marked (Teacher): an admin opens their final from here.
+      // The classroom counts above stay learners only.
       where: {
         courseId: id,
-        ...learnersOnly,
         ...(query ? { employee: { OR: [{ name: { contains: query, mode: Prisma.QueryMode.insensitive } }, { employeeCode: { contains: query, mode: Prisma.QueryMode.insensitive } }] } } : {}),
       },
       include: {
@@ -104,6 +105,9 @@ export default async function FinalAssessmentPage({ params, searchParams }: {
     if (showFilter === "in_progress") return sitting.state === "RESUME";
     return true;
   });
+
+  const shownTeachers = learnerRows.filter(({ enrollment }) => enrollment.isTeacherPreview).length;
+  const shownLearners = learnerRows.length - shownTeachers;
 
   const stateText = (sitting: ReturnType<typeof sittingForEnrollment>) => {
     switch (sitting.state) {
@@ -161,7 +165,7 @@ export default async function FinalAssessmentPage({ params, searchParams }: {
             const canOpen = sitting.state === "NOT_SCHEDULED" || sitting.state === "SCHEDULED" || sitting.state === "CLOSED";
             const label = exhausted ? "Allow another attempt" : canOpen ? "Let them start now" : null;
             return <tr key={enrollment.id}>
-              <td><strong>{enrollment.employee.name}</strong><br /><span className="muted">{enrollment.employee.employeeCode}</span></td>
+              <td><strong>{enrollment.employee.name}</strong>{enrollment.isTeacherPreview && <span className="muted"> (Teacher)</span>}<br /><span className="muted">{enrollment.employee.employeeCode}</span></td>
               <td>{enrollment.classroom?.name ?? <span className="muted">None</span>}</td>
               <td>{stateText(sitting)}{enrollment.finalAdminOpened && sitting.state === "OPEN" && <><br /><span className="muted">Allowed by an admin</span></>}</td>
               <td>{summary.used} of {enrollment.finalAttemptsAllowed}{summary.abandoned > 0 && <><br /><span className="muted">{summary.abandoned} not submitted</span></>}</td>
@@ -174,7 +178,7 @@ export default async function FinalAssessmentPage({ params, searchParams }: {
           {!learnerRows.length && <tr><td colSpan={6}>No learners match.</td></tr>}
         </tbody>
       </table></div>
-      <p className="muted">{learnerRows.length} learner{learnerRows.length === 1 ? "" : "s"} shown.{enrollments.length >= PAGE_LIMIT && " Narrow the search to see the rest."}</p>
+      <p className="muted">{shownLearners} learner{shownLearners === 1 ? "" : "s"} shown{shownTeachers ? `, and ${shownTeachers} teacher${shownTeachers === 1 ? "" : "s"} testing the course (not counted as learners)` : ""}.{enrollments.length >= PAGE_LIMIT && " Narrow the search to see the rest."}</p>
     </section>
   </main>;
 }

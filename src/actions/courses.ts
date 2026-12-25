@@ -16,7 +16,7 @@ import { requireRole } from "@/lib/session";
 import { storage } from "@/lib/storage";
 import { readTabularFile } from "@/lib/tabular-import";
 import { eligibleTeacherWhere } from "@/lib/teacher-eligibility";
-import { enrolTeachersAsPreview, removeTeacherPreviews } from "@/lib/teacher-preview";
+import { clearPreviewsForEnrolment, enrolTeachersAsPreview, removeTeacherPreviews } from "@/lib/teacher-preview";
 
 const courseSchema = z.object({
   title: z.string().trim().min(3).max(150),
@@ -252,19 +252,28 @@ export async function enrollEmployees(formData: FormData) {
     where: eligibleLearnerForCourseWhere(employeeIds),
     select: { id: true, name: true, email: true, employeeCode: true },
   });
-  const existing = await db.enrollment.findMany({ where: { courseId, employeeId: { in: eligible.map((employee) => employee.id) } }, select: { employeeId: true } });
+  // A teacher testing the course is not a learner yet: choosing them here makes them one.
+  const existing = await db.enrollment.findMany({ where: { courseId, isTeacherPreview: false, employeeId: { in: eligible.map((employee) => employee.id) } }, select: { employeeId: true } });
   const existingIds = new Set(existing.map((enrollment) => enrollment.employeeId));
   const newEmployees = eligible.filter((employee) => !existingIds.has(employee.id));
+  let teacherIds: string[] = [];
   if (newEmployees.length) {
-    await db.$transaction(newEmployees.map(({ id }) => db.enrollment.create({ data: { employeeId: id, courseId } })));
+    teacherIds = await db.$transaction(async (tx) => {
+      const cleared = await clearPreviewsForEnrolment(courseId, newEmployees.map(({ id }) => id), tx);
+      await tx.enrollment.createMany({ data: newEmployees.map(({ id }) => ({ employeeId: id, courseId })), skipDuplicates: true });
+      return cleared;
+    });
     queueEnrollmentEmails(newEmployees, course);
   }
+  const wasTeacher = new Set(teacherIds);
   await audit(actor.id, "EMPLOYEES_ENROLLED", "Course", courseId, {
-    count: newEmployees.length, learners: newEmployees.map(({ name, employeeCode }) => ({ name, employeeCode })),
+    count: newEmployees.length,
+    learners: newEmployees.map(({ id, name, employeeCode }) => ({ name, employeeCode, ...(wasTeacher.has(id) ? { wasTeacherTesting: true } : {}) })),
   });
   revalidatePath(`/admin/courses/${courseId}`);
   revalidatePath("/admin/employees");
-  return { message: `${newEmployees.length} employee(s) enrolled. ${eligible.length - newEmployees.length} were already enrolled or not eligible.` };
+  const teacherNote = teacherIds.length ? ` ${teacherIds.length} of them had been testing it as a teacher: their test scores were removed and they now start as learners.` : "";
+  return { message: `${newEmployees.length} employee(s) enrolled.${teacherNote} ${eligible.length - newEmployees.length} were already enrolled or not eligible.` };
 }
 
 export async function enrollEmployeesFromPicker(_: { message?: string }, formData: FormData) {
@@ -344,11 +353,16 @@ export async function enrollEmployeeInCourses(_: { message?: string }, formData:
     orderBy: { title: "asc" },
   });
   if (!courses.length) return { message: "Only active, published courses can receive learner enrollments." };
-  const existing = await db.enrollment.findMany({ where: { employeeId, courseId: { in: courses.map((course) => course.id) } }, select: { courseId: true } });
+  const existing = await db.enrollment.findMany({ where: { employeeId, isTeacherPreview: false, courseId: { in: courses.map((course) => course.id) } }, select: { courseId: true } });
   const existingIds = new Set(existing.map((enrollment) => enrollment.courseId));
   const newCourses = courses.filter((course) => !existingIds.has(course.id));
   if (newCourses.length) {
-    await db.$transaction(newCourses.map((course) => db.enrollment.create({ data: { employeeId, courseId: course.id } })));
+    await db.$transaction(async (tx) => {
+      for (const course of newCourses) {
+        await clearPreviewsForEnrolment(course.id, [employeeId], tx);
+        await tx.enrollment.create({ data: { employeeId, courseId: course.id } });
+      }
+    });
     for (const course of newCourses) queueEnrollmentEmails([employee], course);
   }
   await audit(actor.id, "EMPLOYEE_ENROLLED_IN_COURSES", "Employee", employeeId, { count: newCourses.length, courses: newCourses.map((course) => course.title) });

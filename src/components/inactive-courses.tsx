@@ -17,6 +17,6 @@ export function InactiveCourses({ count, children }: { count: number; children: 
         Inactive Courses ({count})
       </button>
     </div>
-    {open && <div className="grid">{children}</div>}
+    {open && <div className="compact-grid">{children}</div>}
   </>;
 }

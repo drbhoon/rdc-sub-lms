@@ -10,6 +10,8 @@ type EmployeeOption = {
   email: string;
   companyName: string;
   isAdminLearner: boolean;
+  /** Already on the course as a teacher testing it; enrolling makes them a real learner. */
+  isTeacherTesting?: boolean;
 };
 
 export function CourseEnrollmentPicker({ courseId, employees }: { courseId: string; employees: EmployeeOption[] }) {
@@ -74,7 +76,8 @@ export function CourseEnrollmentPicker({ courseId, employees }: { courseId: stri
           checked={selected.has(employee.id)}
           onChange={() => toggle(employee.id)}
         />
-        <span>{employee.name} ({employee.employeeCode})<br /><small>{employee.companyName} · {employee.email}</small></span>
+        <span>{employee.name}{employee.isTeacherTesting && " (Teacher)"} ({employee.employeeCode})<br /><small>{employee.companyName} · {employee.email}</small>
+          {employee.isTeacherTesting && <><br /><small>Testing this course now. Enrolling makes them a learner and deletes their test scores.</small></>}</span>
         {employee.isAdminLearner && <span className="badge">Admin test learner</span>}
       </label>)}
       {!filtered.length && <p className="muted">No employee matches this search.</p>}

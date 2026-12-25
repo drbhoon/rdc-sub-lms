@@ -26,7 +26,7 @@ export function CourseSearch({ courses, empty }: { courses: SearchableCourse[]; 
       {words.length > 0 && <span className="muted" role="status">{found.length} of {courses.length}</span>}
     </div>}
     {!words.length && <InactiveCourses count={inactive.length}>{inactive.map((course) => course.card)}</InactiveCourses>}
-    <div className="tile-grid">
+    <div className="compact-grid">
       {found.map((course) => course.card)}
       {!found.length && <p>{words.length ? `No course matches "${query.trim()}".` : courses.length ? "No active courses." : empty}</p>}
     </div>

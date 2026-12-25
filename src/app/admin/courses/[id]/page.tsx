@@ -81,9 +81,10 @@ export default async function CourseAdminPage({ params, searchParams }: { params
       ? db.employee.findMany({
         where: {
           ...eligibleLearnerForCourseWhere(),
-          enrollments: { none: { courseId: id } },
+          // A teacher testing the course is listed too, marked (Teacher): they can be enrolled for real.
+          enrollments: { none: { courseId: id, isTeacherPreview: false } },
         },
-        include: { company: true, user: { include: { roles: true } } },
+        include: { company: true, user: { include: { roles: true } }, enrollments: { where: { courseId: id, isTeacherPreview: true }, select: { id: true } } },
         orderBy: { name: "asc" },
         // Every active employee is eligible now, and there are ~1536 of them.
         // The old 1000 cap silently truncated the list, and since the picker
@@ -326,6 +327,7 @@ export default async function CourseAdminPage({ params, searchParams }: { params
                 email: employee.email,
                 companyName: employee.company.name,
                 isAdminLearner: employee.user?.roles.some((role) => role.role === UserRole.SUPER_ADMIN) ?? false,
+                isTeacherTesting: employee.enrollments.length > 0,
               }))}
             /> : <p>All existing employees are enrolled.</p>}
 

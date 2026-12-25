@@ -36,6 +36,23 @@ export async function removeTeacherPreviews(where: Prisma.EnrollmentWhereInput, 
 }
 
 /**
+ * An admin has chosen to enrol these employees as REAL learners, and some of them hold a test
+ * enrolment on the course. Take the test enrolment off first (with its test scores, as
+ * removeTeacherPreviews does), so a normal enrolment can be made: they then start the course
+ * fresh, are counted, and appear in the results. Returns the employee ids that were teachers.
+ */
+export async function clearPreviewsForEnrolment(courseId: string, employeeIds: string[], client: Prisma.TransactionClient): Promise<string[]> {
+  if (!employeeIds.length) return [];
+  const previews = await client.enrollment.findMany({
+    where: { courseId, employeeId: { in: employeeIds }, isTeacherPreview: true },
+    select: { employeeId: true },
+  });
+  if (!previews.length) return [];
+  await removeTeacherPreviews({ courseId, employeeId: { in: previews.map((row) => row.employeeId) } }, client);
+  return previews.map((row) => row.employeeId);
+}
+
+/**
  * Give these teachers a preview enrolment on the course, unless they already
  * have an enrolment (then it is left exactly as it is — a teacher who was put
  * on the roster as a real learner stays one). Sends no e-mail: nobody has asked

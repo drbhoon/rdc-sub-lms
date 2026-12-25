@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import "./globals.css";
+import { db } from "@/lib/db";
 import { logout } from "@/actions/auth";
 import { supervisingCount } from "@/lib/kaushal-sittings";
 import { currentUser, hasRole, needsPhoto } from "@/lib/session";
@@ -36,6 +37,9 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
       { href: "/admin/courses", label: "Courses" },
       { href: "/admin/reminders", label: "One Click Reminder" },
     );
+    // Employees asking to join a course; the number waiting is in the label.
+    const waiting = await db.enrollmentRequest.count({ where: { status: "PENDING" } });
+    navItems.push({ href: "/admin/enrolment-requests", label: waiting ? `Enrolment requests (${waiting})` : "Enrolment requests" });
     // Who did what in the last seven days: the Super Admin's own check on the other administrators.
     if (hasRole(user, "SUPER_ADMIN")) navItems.push({ href: "/admin/activity", label: "Activity history" });
     navItems.push(
@@ -53,6 +57,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   if (user && hasRole(user, "TEACHER")) navItems.push({ href: "/teacher/courses", label: "Teacher" });
   if (user && hasRole(user, "LEARNER")) {
     navItems.push({ href: "/learn/courses", label: "My courses" });
+    if (user.employeeId) navItems.push({ href: "/learn/request", label: "Request a course" });
   }
   // The face proctored tests compare against; the page also leads a manager to the photos they approve.
   if (user?.employee && proctorConfigured()) navItems.push({ href: "/learn/test-photo", label: "Test photo" });

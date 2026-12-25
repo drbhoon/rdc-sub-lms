@@ -6,6 +6,7 @@ import { sendEnrollmentEmail } from "@/lib/course-notifications";
 import { db } from "@/lib/db";
 import { shareSessions } from "@/lib/ilt-mail";
 import { resolvePersonId } from "@/lib/identity";
+import { clearPreviewsForEnrolment } from "@/lib/teacher-preview";
 
 export type RosterEnrolmentResult = {
   /** Learners the roster created because nobody had that e-mail yet. */
@@ -100,7 +101,8 @@ export async function enrolRoster(course: Pick<Course, "id">, rows: CourseEnroll
   );
 
   const existingEnrollments = await db.enrollment.findMany({
-    where: { courseId, employeeId: { in: [...employeeIdByEmail.values()] } },
+    // A teacher testing the course is not on it as a learner: a roster naming them enrols them for real.
+    where: { courseId, isTeacherPreview: false, employeeId: { in: [...employeeIdByEmail.values()] } },
     select: { employeeId: true },
   });
   const enrolledEmployeeIds = new Set(existingEnrollments.map((enrollment) => enrollment.employeeId));
@@ -157,7 +159,10 @@ export async function enrolRoster(course: Pick<Course, "id">, rows: CourseEnroll
         continue;
       }
       const employee = await db.employee.findUniqueOrThrow({ where: { id: employeeId }, select: { id: true, name: true, email: true, employeeCode: true } });
-      await db.enrollment.create({ data: { employeeId, courseId } });
+      await db.$transaction(async (tx) => {
+        await clearPreviewsForEnrolment(courseId, [employeeId], tx);
+        await tx.enrollment.create({ data: { employeeId, courseId } });
+      });
       enrolledEmployeeIds.add(employeeId);
       if (isNew) result.created += 1;
       result.enrolled += 1;

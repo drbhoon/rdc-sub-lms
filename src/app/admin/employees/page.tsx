@@ -104,7 +104,8 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Pr
       select: {
         id: true, name: true, employeeCode: true, email: true, companyId: true,
         company: { select: { name: true } },
-        enrollments: { select: { courseId: true } },
+        // A course a teacher is only testing can still be allocated to them as a real learner.
+        enrollments: { where: { isTeacherPreview: false }, select: { courseId: true } },
         user: { select: { roles: { select: { role: true } } } },
       },
       orderBy: { name: "asc" },
