@@ -167,7 +167,7 @@ export default async function FinalAssessmentPage({ params, searchParams }: {
             return <tr key={enrollment.id}>
               <td><strong>{enrollment.employee.name}</strong>{enrollment.isTeacherPreview && <span className="muted"> (Teacher)</span>}<br /><span className="muted">{enrollment.employee.employeeCode}</span></td>
               <td>{enrollment.classroom?.name ?? <span className="muted">None</span>}</td>
-              <td>{stateText(sitting)}{enrollment.finalAdminOpened && sitting.state === "OPEN" && <><br /><span className="muted">Allowed by an admin</span></>}</td>
+              <td>{summary.stopped ? <><strong>Stopped by proctoring</strong><br /><a href={withBase("/admin/proctoring")}>Decide in Proctoring</a></> : stateText(sitting)}{enrollment.finalAdminOpened && sitting.state === "OPEN" && <><br /><span className="muted">Allowed by an admin</span></>}</td>
               <td>{summary.used} of {enrollment.finalAttemptsAllowed}{summary.abandoned > 0 && <><br /><span className="muted">{summary.abandoned} not submitted</span></>}</td>
               <td>{result ? <><strong>{result.score}%</strong> <span className="badge">{result.passed ? "Passed" : "Not passed"}</span>
                 {result.fromEarlierVersion && <><br /><span className="muted">Earlier version (v{result.version}){result.submittedAt ? `, ${formatIst(result.submittedAt)}` : ""}</span></>}

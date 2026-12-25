@@ -1,8 +1,9 @@
 import { revalidatePath } from "next/cache";
-import { saveDraft, submitAttempt } from "@/lib/assessment-attempts";
+import { saveDraft, settleStopped, submitAttempt } from "@/lib/assessment-attempts";
 import { readDraft } from "@/lib/assessment-draft";
 import { db } from "@/lib/db";
 import { finishSession, proctorConfigured } from "@/lib/proctor";
+import { STOPPED_MESSAGE } from "@/lib/proctor-stopped";
 import { currentUser } from "@/lib/session";
 
 /**
@@ -36,6 +37,8 @@ export async function PUT(request: Request, context: { params: Promise<{ attempt
   if (input.refusal) return input.refusal;
   const outcome = await saveDraft(input.attemptId, input.employeeId, input.answers);
   if (outcome === "missing") return json({ message: "Assessment attempt not found." }, 404);
+  // `submitted` makes the page load again, which then shows the test as it is: over.
+  if (outcome === "stopped") return json({ message: STOPPED_MESSAGE, submitted: true }, 409);
   if (outcome === "submitted") return json({ message: "This attempt has already been submitted.", submitted: true }, 409);
   return json({ saved: true });
 }
@@ -43,7 +46,9 @@ export async function PUT(request: Request, context: { params: Promise<{ attempt
 export async function POST(request: Request, context: { params: Promise<{ attemptId: string }> }) {
   const input = await read(request, context);
   if (input.refusal) return input.refusal;
+  await settleStopped([input.attemptId]);
   const outcome = await submitAttempt(input.attemptId, input.employeeId, input.answers);
+  if (outcome === "stopped") return json({ message: STOPPED_MESSAGE, submitted: true }, 409);
   if (!outcome) return json({ message: "Assessment attempt not found." }, 404);
   revalidatePath(`/learn/courses/${outcome.courseId}`);
   // A proctored attempt's session ends with it (does nothing if it was not proctored, or is already over).

@@ -13,6 +13,8 @@ import { scormStanding } from "@/lib/scorm-attempts";
 import { MAX_SCORM_ATTEMPTS, outcomeOf } from "@/lib/scorm-runtime";
 import { ProgressRing } from "@/components/progress-ring";
 import { ModuleTabs, type ModuleTab } from "@/components/module-tabs";
+import { stoppedAndWaiting } from "@/lib/assessment-attempts";
+import { STOPPED_MESSAGE } from "@/lib/proctor-stopped";
 import { certificateStatus } from "@/lib/certificate-record";
 import { supersededQuizIds } from "@/lib/superseded-quizzes";
 import { emptyAttempts, loadEarlierFinalResults, loadFinalAttempts, loadFinalSchedules, sittingForEnrollment } from "@/lib/final-schedule";
@@ -78,6 +80,12 @@ export default async function LearnCourse({ params }: { params: Promise<{ id: st
   // An invite link opened with the wrong account, or before the course is
   // published, used to be a bare 404 that explained nothing.
   if (!enrollment || enrollment.course.status !== "PUBLISHED") return <NotAvailable email={user.email} />;
+
+  // Tests proctoring stopped that no administrator has decided on yet: nothing to start until then.
+  const stoppedTests = new Set((await db.assessmentAttempt.findMany({
+    where: { employeeId: user.employeeId, assessment: { courseId: id }, ...stoppedAndWaiting }, select: { assessmentId: true },
+  })).map((attempt) => attempt.assessmentId));
+  const stoppedNote = <p className="message error-box" role="alert"><strong>Test stopped.</strong> {STOPPED_MESSAGE}</p>;
 
   const progress = new Map(enrollment.progress.map((item) => [item.lessonId, item]));
   const scormLessons = enrollment.course.contents.flatMap((content) => content.lessons).filter((lesson) => lesson.type === "SCORM");
@@ -213,10 +221,10 @@ export default async function LearnCourse({ params }: { params: Promise<{ id: st
     <p><strong>{assessment.title}</strong></p>
     <p className="muted">{assessment.questionsPerAttempt ?? assessment.questions.length} random questions from a bank of {assessment.questions.length} · pass mark {assessment.passPercentage}%</p>
     {bestAttempt ? <p><span className="badge">{bestAttempt.passed ? "Passed" : "Not passed yet"}</span> Your last score: {bestAttempt.scorePercent}%</p> : <p className="muted">No submitted attempts yet.</p>}
-    <form action={startAssessment}>
+    {stoppedTests.has(assessment.id) ? stoppedNote : <form action={startAssessment}>
       <input type="hidden" name="assessmentId" value={assessment.id} />
       <button>{bestAttempt ? "Retake assessment" : "Start assessment"}</button>
-    </form>
+    </form>}
   </section>;
   // A quiz uploaded before quizzes were per module belongs to no module. With
   // several modules it gets a "Whole course" tab of its own; with ONE there is
@@ -286,7 +294,8 @@ export default async function LearnCourse({ params }: { params: Promise<{ id: st
       loadEarlierFinalResults(id, [user.employeeId]),
     ]);
     earlierFinal = earlier.get(user.employeeId);
-    finalState = sittingForEnrollment(enrollment, schedules, attempts.get(user.employeeId) ?? emptyAttempts);
+    // None of the states applies while a stopped attempt waits for a decision: only the note is shown.
+    if (!stoppedTests.has(finalAssessment.id)) finalState = sittingForEnrollment(enrollment, schedules, attempts.get(user.employeeId) ?? emptyAttempts);
   }
   const finalPart = ({ assessment, bestAttempt }: (typeof assessmentModules)[number]) => <section key={assessment.id}>
     <h3>MCQ assessment</h3>
@@ -294,6 +303,7 @@ export default async function LearnCourse({ params }: { params: Promise<{ id: st
     <p className="muted">{assessment.questionsPerAttempt ?? assessment.questions.length} random questions from a bank of {assessment.questions.length} · pass mark {assessment.passPercentage}% · {Math.round(assessment.timeLimitSeconds / 60)} minutes · one attempt</p>
     {bestAttempt && <p><span className="badge">{bestAttempt.passed ? "Passed" : "Not passed"}</span> Your score: {bestAttempt.scorePercent}%</p>}
     {earlierFinal && (!bestAttempt || (earlierFinal.submittedAt && bestAttempt.submittedAt && earlierFinal.submittedAt > bestAttempt.submittedAt)) && <p><span className="badge">{earlierFinal.passed ? "Passed" : "Not passed"}</span> Your score: {earlierFinal.score}% on an earlier version of this assessment. It counts towards your course result.</p>}
+    {stoppedTests.has(assessment.id) && stoppedNote}
     {finalState?.state === "NOT_SCHEDULED" && <p className="message">Your final assessment has not been scheduled yet. Your administrator will schedule it for your class, and it will open here at that time.</p>}
     {finalState?.state === "SCHEDULED" && <p className="message">Your final assessment opens on <strong>{formatIst(finalState.opensAt)}</strong>.</p>}
     {finalState?.state === "CLOSED" && <p className="message">The final assessment for your class closed on {formatIst(finalState.closedAt)}.{earlierFinal ? "" : " If you could not take it, please contact your administrator."}</p>}

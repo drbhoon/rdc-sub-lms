@@ -2,6 +2,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/env", () => ({ env: { PROCTOR_URL: "http://proctor", PROCTOR_API_KEY: "k".repeat(32), PROCTOR_PUBLIC_PATH: "/proctor" } }));
+const picture = Buffer.from("UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoBAAEAAwA0JaQAA3AA/vuUAAA=", "base64");
+let photo: { image: Buffer } | null = { image: picture };
+vi.mock("@/lib/db", () => ({ db: { userPhoto: { findUnique: async () => photo } } }));
 vi.mock("@/lib/master", () => ({ fetchMasterByCodes: vi.fn(), masterConfigured: () => false }));
 
 /** The proctor service: what it is asked, and which tests it has on. */
@@ -50,5 +53,51 @@ describe("when the service is down", () => {
   it("a submit is not held back", async () => {
     down = true;
     await expect((await proctor()).finishSession({ id: "a", startedAt: new Date(), assessment: { id: "final-v1", title: "Final" }, person: { code: "T1", name: "T", email: "t@example.com" } })).resolves.toBeUndefined();
+  });
+});
+
+describe("the LMS photo", () => {
+  const attempt = { id: "a1", title: "Final" }; const person = { code: "T1", name: "T", email: "t@example.com" };
+  /** The service: asks for the photo until it has been given one it can use. */
+  function service(usable: boolean) {
+    let has = false;
+    vi.stubGlobal("fetch", async (url: string | URL, init: RequestInit = {}) => {
+      const path = String(url).replace("http://proctor", ""); const body = JSON.parse(String(init.body));
+      calls.push({ method: init.method ?? "GET", url: path, body });
+      if (path === "/api/app/refs/profile") { if (!usable) return new Response(JSON.stringify({ ok: false, issues: ["no_face"] }), { status: 422 }); has = true; return new Response("{}"); }
+      return new Response(JSON.stringify({ session_id: "s", token: "t", status: "created", mode: "enforce", has_reference: has, need_photo: !has }));
+    });
+  }
+  it("is handed over the first time, as a JPEG, and the test then opens with it", async () => {
+    photo = { image: picture }; service(true);
+    const grant = await (await proctor()).openWatchedSession(attempt, "u1", person);
+    expect(grant.has_reference).toBe(true);
+    expect(calls.map((c) => c.url)).toEqual(["/api/app/sessions", "/api/app/refs/profile", "/api/app/sessions"]);
+    const sent = calls[1].body as { image: string; version: string; person_id: string };
+    expect(sent.person_id).toBe("T1");
+    expect(sent.image).toMatch(/^data:image\/jpeg;base64,\/9j\//);
+    expect(sent.version).toBe((calls[0].body as { photo_version: string }).photo_version);
+  });
+  it("that cannot be used, or is missing, does not keep anyone from the test", async () => {
+    service(false);
+    expect((await (await proctor()).openWatchedSession(attempt, "u1", person)).session_id).toBe("s");
+    photo = null; service(true);
+    expect((await (await proctor()).openWatchedSession(attempt, "u1", person)).session_id).toBe("s");
+    photo = { image: picture };
+  });
+});
+
+describe("stopped tests", () => {
+  it("are told with their reason, and a service that is down stops nobody", async () => {
+    vi.resetModules();
+    const { stoppedReasons } = await import("./proctor-stopped");
+    expect((await stoppedReasons([])).size).toBe(0);
+    expect(calls).toHaveLength(0);
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ stopped: { a1: "app_switch" } })));
+    expect([...await stoppedReasons(["a1", "a2"])]).toEqual([["a1", "app_switch"]]);
+    vi.stubGlobal("fetch", async () => new Response("no", { status: 500 }));
+    expect((await stoppedReasons(["a1"])).size).toBe(0);
+    vi.stubGlobal("fetch", async () => { throw new TypeError("fetch failed"); });
+    expect((await stoppedReasons(["a1"])).size).toBe(0);
   });
 });

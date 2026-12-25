@@ -8,7 +8,20 @@ import { secondsLeft } from "@/lib/final-sitting";
 import { requireUser } from "@/lib/session";
 import { ProctoredTest } from "@/components/proctor-client";
 import { env } from "@/lib/env";
-import { isProctored, openSession, proctorConfigured, type SessionGrant } from "@/lib/proctor";
+import { isProctored, openWatchedSession, proctorConfigured, REASON_WORDS, type SessionGrant } from "@/lib/proctor";
+import { settleStopped } from "@/lib/assessment-attempts";
+import { STOPPED_MESSAGE, stoppedReasons } from "@/lib/proctor-stopped";
+
+function StoppedTest({ courseId, reason, retake }: { courseId: string; reason?: string; retake: boolean }) {
+  return <main className="container"><div className="card">
+    <h1>Test stopped</h1>
+    {retake
+      ? <p>This test was stopped. HR has allowed you to take it again: start it from the course page.</p>
+      : <p className="message error-box" role="alert"><strong>{STOPPED_MESSAGE}</strong></p>}
+    {reason && <p className="muted">What was noted: {REASON_WORDS[reason] ?? reason}.</p>}
+    <a className="button secondary" href={withBase(`/learn/courses/${courseId}`)}>Back to course</a>
+  </div></main>;
+}
 
 export default async function AssessmentAttemptPage({ params }: { params: Promise<{ id: string; attemptId: string }> }) {
   const user = await requireUser();
@@ -25,6 +38,9 @@ export default async function AssessmentAttemptPage({ params }: { params: Promis
   if (attempt.status === "SUBMITTED") {
     return <main className="container"><div className="card"><h1>Assessment submitted</h1><div className="stat">{attempt.scorePercent}%</div><p>{attempt.passed ? "Passed" : "Not passed"}</p><a className="button secondary" href={withBase(`/learn/courses/${id}`)}>Back to course</a></div></main>;
   }
+  if (attempt.status === "STOPPED") {
+    return <StoppedTest courseId={id} reason={(await stoppedReasons([attempt.id])).get(attempt.id)} retake={Boolean(attempt.submittedAt)} />;
+  }
   const questions = selectAttemptQuestions(
     attempt.assessment.questions,
     attempt.id,
@@ -38,11 +54,15 @@ export default async function AssessmentAttemptPage({ params }: { params: Promis
   let proctorDown = false;
   if (proctorConfigured() && !user.viewingAs && await isProctored(attempt.assessment.id)) {
     try {
-      proctor = await openSession({ id: attempt.id, title: attempt.assessment.title }, { code: user.employee?.employeeCode ?? user.employeeId, name: user.employee?.name ?? user.email, email: user.email });
+      proctor = await openWatchedSession({ id: attempt.id, title: attempt.assessment.title }, user.id, { code: user.employee?.employeeCode ?? user.employeeId, name: user.employee?.name ?? user.email, email: user.email });
     } catch (error) {
       proctorDown = true;
       console.error("[proctor] could not open a session:", error instanceof Error ? error.message : error);
     }
+  }
+
+  if (proctor?.status === "ended") {
+    return <StoppedTest courseId={id} reason={(await settleStopped([attempt.id])).get(attempt.id)} retake={false} />;
   }
 
   const player = <AssessmentPlayer

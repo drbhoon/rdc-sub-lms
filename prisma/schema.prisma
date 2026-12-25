@@ -92,6 +92,9 @@ enum AssessmentKind {
 enum AssessmentAttemptStatus {
   IN_PROGRESS
   SUBMITTED
+  /// Stopped by proctoring for a rule violation. The answers are kept unmarked, and the test cannot be started again
+  /// until an administrator allows a retake (submittedAt is then set to that moment) or accepts the answers (SUBMITTED).
+  STOPPED
 }
 
 enum FeedbackQuestionType {

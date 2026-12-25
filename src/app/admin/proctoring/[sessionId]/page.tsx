@@ -2,9 +2,13 @@ import { notFound } from "next/navigation";
 import { ScanFace } from "lucide-react";
 import { UserRole } from "@prisma/client";
 import { AdminHero } from "@/components/admin-ui";
+import { StoppedTestActions } from "@/components/stopped-test-actions";
+import { readDraft } from "@/lib/assessment-draft";
+import { settleStopped } from "@/lib/assessment-attempts";
+import { db } from "@/lib/db";
 import { withBase } from "@/lib/base-path";
 import { formatIst } from "@/lib/ist";
-import { ProctorError, REASON_WORDS, sessionDetail, type SessionDetail } from "@/lib/proctor";
+import { ProctorError, otherFlags, REASON_WORDS, sessionDetail, type SessionDetail } from "@/lib/proctor";
 import { requireRole } from "@/lib/session";
 
 // To the second: a timeline is read second by second.
@@ -58,20 +62,31 @@ export default async function ProctorSessionPage({ params }: { params: Promise<{
     return <main className="container"><p className="notice">The proctoring service did not answer. Please try again in a minute.</p></main>;
   }
   const s = data.session;
+  if (s.status === "ended") await settleStopped([s.test_id]);
+  const attempt = s.status === "ended"
+    ? await db.assessmentAttempt.findUnique({ where: { id: s.test_id }, select: { status: true, submittedAt: true, scorePercent: true, passed: true, draftAnswers: true, totalQuestions: true } })
+    : null;
+  const usesLmsPhoto = data.reference?.source === "profile";
 
   return <main className="container">
     <AdminHero icon={ScanFace} title={s.name ?? s.person_id} subtitle={`${s.test_name ?? "Test"} · ${s.person_id}`} />
     <section className="card">
-      <p><span className={`proctor-dot ${s.status === "created" && s.colour === "green" ? "grey" : s.colour}`} /> <strong>{s.status === "created" ? "not started" : s.status}</strong> {s.mode === "watch" && <span className="muted">(watch only: nothing was stopped)</span>}</p>
+      <p><span className={`proctor-dot ${s.status === "created" && s.colour === "green" ? "grey" : s.colour}`} /> <strong>{s.status === "created" ? "not started" : s.status === "ended" ? "stopped" : s.status}</strong> {s.mode === "watch" && <span className="muted">(watch only: nothing was stopped)</span>}</p>
       {s.would_end && <p><strong>Would have been stopped:</strong> {REASON_WORDS[s.would_end] ?? s.would_end}</p>}
       {s.end_reason && <p><strong>Stopped:</strong> {REASON_WORDS[s.end_reason] ?? s.end_reason}</p>}
-      {(s.flags ?? []).length > 0 && <p>Flags: {(s.flags ?? []).map((f) => REASON_WORDS[f] ?? f).join("; ")}</p>}
-      <p className="muted">Started {s.started_at ? formatIst(new Date(s.started_at)) : "-"}; ended {s.ended_at ? formatIst(new Date(s.ended_at)) : "-"}. Threshold {s.threshold.toFixed(3)}. {data.consent ? `Consent given ${formatIst(new Date(data.consent.accepted_at))} (notice ${data.consent.notice_version}).` : "No consent recorded."} {s.reference_id ? "" : "No approved test photo: compared with the start selfie."}</p>
+      {otherFlags(s).length > 0 && <p>Also noted: {otherFlags(s).map((f) => REASON_WORDS[f] ?? f).join("; ")}</p>}
+      <p className="muted">Started {s.started_at ? formatIst(new Date(s.started_at)) : "-"}; ended {s.ended_at ? formatIst(new Date(s.ended_at)) : "-"}. Threshold {s.threshold.toFixed(3)}. {data.consent ? `Consent given ${formatIst(new Date(data.consent.accepted_at))} (notice ${data.consent.notice_version}).` : "No consent recorded."} {s.reference_id ? "" : "No usable photo of the person: compared with the start selfie."}</p>
+      {attempt?.status === "STOPPED" && !attempt.submittedAt && <>
+        <p><strong>This test waits for your decision.</strong> Until then they cannot start it again. Look at the photos and the timeline first.</p>
+        <StoppedTestActions sessionId={s.id} learner={s.name ?? s.person_id} answered={Object.keys(readDraft(attempt.draftAnswers)).length} />
+      </>}
+      {attempt?.status === "STOPPED" && attempt.submittedAt && <p><strong>Retake allowed</strong> on {formatIst(attempt.submittedAt)}.</p>}
+      {attempt?.status === "SUBMITTED" && <p><strong>Answers accepted:</strong> {attempt.scorePercent}%, {attempt.passed ? "passed" : "not passed"}.</p>}
       <p><a href={withBase("/admin/proctoring")}>Back to proctoring</a></p>
     </section>
     <section className="card">
       <h2>Photos</h2>
-      {s.reference_id && <div className="proctor-row"><img className="proctor-photo" src={withBase(`/api/proctor/image?ref=${s.reference_id}`)} alt="Approved test photo" /><div><strong>Approved test photo</strong><p className="muted">What each photo below is compared with.</p></div></div>}
+      {s.reference_id && <div className="proctor-row"><img className="proctor-photo" src={withBase(`/api/proctor/image?ref=${s.reference_id}`)} alt={usesLmsPhoto ? "LMS photo" : "Test photo"} /><div><strong>{usesLmsPhoto ? "LMS photo" : "Test photo"}</strong><p className="muted">What each photo below is compared with.</p></div></div>}
       <div className="proctor-frames">
         {data.frames.map((f) => <figure key={f.id}>
           {f.has_image ? <img src={withBase(`/api/proctor/image?frame=${f.id}`)} alt={TRIGGER_WORDS[f.trigger] ?? f.trigger} loading="lazy" /> : <div className="proctor-photo" />}

@@ -1,11 +1,14 @@
 import { ScanFace } from "lucide-react";
 import { UserRole } from "@prisma/client";
-import { setAssessmentProctored, setProctorThreshold } from "@/actions/proctor";
+import { setAssessmentProctored, setProctorMode, setProctorThreshold } from "@/actions/proctor";
 import { AdminHero } from "@/components/admin-ui";
+import { ProctorModeButton } from "@/components/stopped-test-actions";
 import { withBase } from "@/lib/base-path";
 import { db } from "@/lib/db";
 import { formatIst } from "@/lib/ist";
-import { listRefs, listSessions, proctorConfig, proctorConfigured, proctoredAssessmentIds, REASON_WORDS, type ProctorConfig, type SessionRow } from "@/lib/proctor";
+import { listRefs, listSessions, proctorConfig, proctorConfigured, proctoredAssessmentIds, otherFlags, REASON_WORDS, type ProctorConfig, type SessionRow } from "@/lib/proctor";
+import { settleStopped, stoppedAndWaiting } from "@/lib/assessment-attempts";
+import { STOPPED_MESSAGE } from "@/lib/proctor-stopped";
 import { hasRole, requireRole } from "@/lib/session";
 
 /** Green only for a sitting that was really watched: grey before it begins, amber while its phone is silent. */
@@ -45,6 +48,14 @@ export default async function ProctoringAdminPage() {
     orderBy: [{ course: { title: "asc" } }, { kind: "desc" }, { title: "asc" }],
   });
   const superAdmin = hasRole(user, "SUPER_ADMIN");
+  const enforcing = config?.mode === "enforce";
+  // Which stopped tests still need someone. Settled first: a phone that went away never told LMS about its stop.
+  const ended = sessions.filter((s) => s.status === "ended").map((s) => s.test_id);
+  const open = await db.assessmentAttempt.findMany({ where: { id: { in: ended }, status: "IN_PROGRESS" }, select: { id: true } });
+  await settleStopped(open.map((a) => a.id));
+  const undecided = new Set((await db.assessmentAttempt.findMany({ where: { id: { in: ended }, ...stoppedAndWaiting }, select: { id: true } })).map((a) => a.id));
+  // Those first, then the newest.
+  sessions = [...sessions.filter((s) => undecided.has(s.test_id)), ...sessions.filter((s) => !undecided.has(s.test_id))];
 
   return <main className="container">
     <AdminHero icon={ScanFace} title="Proctoring" subtitle="Camera checks during tests: the right person, alone, staying on the test." />
@@ -52,14 +63,24 @@ export default async function ProctoringAdminPage() {
 
     <section className="card">
       <h2>How it runs now</h2>
-      <p><strong>Watch only.</strong> Every check is made and recorded, and the person sees the warnings, but nothing stops a test. A sitting that would have been stopped shows red below with the reason.</p>
-      <p className="muted">Stopping tests for real comes after the threshold is set from these first results, together with holding a stopped test&apos;s answers until an admin reviews it.</p>
+      {enforcing
+        ? <p><strong>Tests are stopped for violations.</strong> The person is told &ldquo;{STOPPED_MESSAGE}&rdquo; and cannot start the test again until you allow a retake or accept their answers below.</p>
+        : <p><strong>Watch only.</strong> Every check is made and recorded, and the person sees the warnings, but nothing stops a test. A sitting that would have been stopped shows red below with the reason.</p>}
+      <p>{enforcing ? "A test is stopped" : "Once switched on, a test is stopped"} when the person:</p>
+      <ul>
+        <li>leaves the test twice, for over 5 seconds each time;</li>
+        <li>has another person at the phone;</li>
+        <li>does not match their photo twice running, or does not take a selfie when asked;</li>
+        <li>has the camera off for over 30 seconds.</li>
+      </ul>
+      <p className="muted">A lost network, a head turn that did not come through and a missing photo are only noted, never a reason to stop.</p>
+      {config && superAdmin && <ProctorModeButton action={setProctorMode} enforcing={enforcing} />}
       {config && <form action={setProctorThreshold} className="picker-tools">
         <label>Match threshold<br /><input type="number" name="threshold" step="0.01" min="0.2" max="0.8" defaultValue={config.threshold.toFixed(3)} disabled={!superAdmin} /></label>
         {superAdmin && <button type="submit" className="secondary">Save threshold</button>}
-        <span className="muted">Scores at or above this count as the same person. OpenCV&apos;s published value is 0.363.</span>
+        <span className="muted">How alike two photos of a face are: 1 is the same picture, near 0 is different people. At or above this counts as the same person. The makers of the face software publish 0.363.</span>
       </form>}
-      <p><a href={withBase("/learn/test-photo/approvals")}>Test photos waiting for approval: {waiting}</a></p>
+      <p>LMS photos are used without approval. <a href={withBase("/learn/test-photo/approvals")}>Audit the photos in use{waiting ? ` (${waiting} waiting for a check)` : ""}</a></p>
     </section>
 
     <section className="card">
@@ -85,6 +106,7 @@ export default async function ProctoringAdminPage() {
 
     <section className="card">
       <h2>Proctored sittings</h2>
+      {undecided.size > 0 && <p className="message error-box" role="status"><strong>{undecided.size} stopped test{undecided.size === 1 ? "" : "s"} waiting for you.</strong> Open {undecided.size === 1 ? "it" : "each one"} to allow a retake or accept the answers.</p>}
       <div className="table-wrap"><table>
         <thead><tr><th></th><th>Person</th><th>Test</th><th>Started</th><th>State</th><th>Notes</th></tr></thead>
         <tbody>{sessions.map((s) => <tr key={s.id}>
@@ -92,10 +114,11 @@ export default async function ProctoringAdminPage() {
           <td><a href={withBase(`/admin/proctoring/${s.id}`)}><strong>{s.name ?? "-"}</strong></a><br /><span className="muted">{s.person_id}</span></td>
           <td>{s.test_name ?? "-"}</td>
           <td>{s.started_at ? formatIst(new Date(s.started_at)) : <span className="muted">not started</span>}</td>
-          <td>{s.status === "created" ? "not started" : s.status}{s.mode === "watch" ? <span className="muted"> (watch)</span> : null}</td>
+          <td>{s.status === "created" ? "not started" : s.status === "ended" ? <><strong>stopped</strong>{undecided.has(s.test_id) && <><br /><a href={withBase(`/admin/proctoring/${s.id}`)}>Decide</a></>}</> : s.status}{s.mode === "watch" ? <span className="muted"> (watch)</span> : null}</td>
           <td>{s.silent ? <div><strong>Nothing heard from the phone</strong> since {formatIst(new Date(s.last_seen_at!))}</div> : null}
             {s.would_end ? <strong>Would have stopped: {REASON_WORDS[s.would_end] ?? s.would_end}</strong> : null}
-            {(s.flags ?? []).filter((f) => f !== s.would_end).map((f) => <div key={f} className="muted">{REASON_WORDS[f] ?? f}</div>)}</td>
+            {s.end_reason ? <strong>Stopped: {REASON_WORDS[s.end_reason] ?? s.end_reason}</strong> : null}
+            {otherFlags(s).map((f) => <div key={f} className="muted">{REASON_WORDS[f] ?? f}</div>)}</td>
         </tr>)}</tbody>
       </table></div>
       {!failed && sessions.length === 0 && <p>No proctored sittings yet.</p>}

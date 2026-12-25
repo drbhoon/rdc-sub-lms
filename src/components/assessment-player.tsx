@@ -98,6 +98,10 @@ export function AssessmentPlayer({ attemptId, questions, timeLimitSeconds, initi
       clearDeviceCopy(attemptId);
       window.dispatchEvent(new Event(TEST_SUBMITTED));
       setResult({ scorePercent: reply.scorePercent, passed: Boolean(reply.passed), message: reply.message });
+    } else if (reply.submitted) {
+      // Over already, here or on the server (proctoring stopped it): show that instead of asking for another try.
+      done.current = true;
+      window.location.reload();
     } else {
       setFailure(reply.message);
     }

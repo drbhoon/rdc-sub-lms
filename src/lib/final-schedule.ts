@@ -1,6 +1,6 @@
 import { AssessmentKind, AssessmentStatus } from "@prisma/client";
 import { db } from "@/lib/db";
-import { finalSitting, isResumable, type EarlierFinalResult, type FinalSchedule, type FinalSitting } from "@/lib/final-sitting";
+import { afterAllowing, finalSitting, isResumable, type EarlierFinalResult, type FinalSchedule, type FinalSitting } from "@/lib/final-sitting";
 
 /** The schedule row that covers learners in no classroom is keyed by this. */
 export const NO_CLASSROOM = "none";
@@ -34,6 +34,8 @@ export type FinalAttemptSummary = {
   lastAt: Date | null;
   /** Started but never submitted and past its time limit: used, and not resumable. */
   abandoned: number;
+  /** Stopped by proctoring and waiting for an administrator: nothing can be started until they decide. */
+  stopped: boolean;
 };
 
 /**
@@ -59,6 +61,8 @@ export async function loadFinalAttempts(assessmentId: string, timeLimitSeconds: 
       summary.resumable = { id: attempt.id, startedAt: attempt.startedAt };
     } else if (attempt.status === "IN_PROGRESS") {
       summary.abandoned += 1;
+    } else if (attempt.status === "STOPPED" && !attempt.submittedAt) {
+      summary.stopped = true;
     }
     summaries.set(attempt.employeeId, summary);
   }
@@ -87,7 +91,7 @@ export async function loadEarlierFinalResults(courseId: string, employeeIds: str
   return latest;
 }
 
-export const emptyAttempts: FinalAttemptSummary = { used: 0, resumable: null, lastScore: null, passed: false, lastAt: null, abandoned: 0 };
+export const emptyAttempts: FinalAttemptSummary = { used: 0, resumable: null, lastScore: null, passed: false, lastAt: null, abandoned: 0, stopped: false };
 
 /** The one question everything asks: may this learner start the final now? */
 export function sittingForEnrollment(
@@ -104,4 +108,26 @@ export function sittingForEnrollment(
     hasResumable: attempts.resumable !== null,
     adminOpened: enrollment.finalAdminOpened,
   });
+}
+
+/**
+ * One more attempt at the course's live final for this learner, and in whatever the schedule says. A stopped
+ * attempt of theirs that was waiting for a decision has thereby had it. Null when there is no such enrolment or final.
+ */
+export async function grantFinalAttempt(enrollmentId: string) {
+  const enrollment = await db.enrollment.findUnique({
+    where: { id: enrollmentId },
+    select: { id: true, courseId: true, employeeId: true, finalAttemptsAllowed: true, employee: { select: { name: true, employeeCode: true } } },
+  });
+  if (!enrollment) return null;
+  const final = await activeFinalAssessment(enrollment.courseId);
+  if (!final) return null;
+  const attempts = await loadFinalAttempts(final.id, final.timeLimitSeconds, [enrollment.employeeId]);
+  const used = attempts.get(enrollment.employeeId)?.used ?? 0;
+  const next = afterAllowing({ attemptsUsed: used, attemptsAllowed: enrollment.finalAttemptsAllowed });
+  await db.$transaction([
+    db.enrollment.update({ where: { id: enrollment.id }, data: { finalAttemptsAllowed: next.attemptsAllowed, finalAdminOpened: next.adminOpened } }),
+    db.assessmentAttempt.updateMany({ where: { assessmentId: final.id, employeeId: enrollment.employeeId, status: "STOPPED", submittedAt: null }, data: { submittedAt: new Date() } }),
+  ]);
+  return { enrollment, used, allowed: next.attemptsAllowed };
 }

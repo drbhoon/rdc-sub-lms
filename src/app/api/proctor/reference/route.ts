@@ -1,10 +1,11 @@
 import { audit } from "@/lib/audit";
-import { approverEmailFor, createRef, ProctorError, proctorConfigured, REF_ISSUE_WORDS } from "@/lib/proctor";
+import { approverEmailFor, createRef, ProctorError, proctorConfigured, REF_ISSUE_WORDS, shareLmsPhoto } from "@/lib/proctor";
 import { currentUser } from "@/lib/session";
 
 /**
  * A learner's test photo (the face proctored tests compare against). Taken live by the proctor script; this
- * route adds who the person is and who approves it (their reporting manager), and hands it to the service.
+ * route adds who the person is and hands it to the service, which puts it in use at once (photos are pre-approved,
+ * 2026-12-25) unless the face is not the one in their LMS photo: that one waits for their manager or an admin.
  */
 export const runtime = "nodejs";
 
@@ -28,16 +29,17 @@ export async function POST(request: Request) {
   }
 
   const code = user.employee.employeeCode;
-  // One photo waiting at a time is enough; a new one replaces it (the service does that).
+  // The LMS photo goes first, so the service can see that both show the same person.
+  await shareLmsPhoto(user.id, { code, name: user.employee.name, email: user.email });
   const approverEmail = await approverEmailFor(code);
   try {
     const saved = await createRef(
       { code, name: user.employee.name, email: user.email, approverEmail: approverEmail === user.email.toLowerCase() ? null : approverEmail },
       images as { straight: string; turn_a: string; turn_b: string },
     );
-    await audit(user.id, "PROCTOR_PHOTO_ADDED", "ProctorRef", saved.id, { approverEmail, possibleDuplicates: saved.duplicates.length });
+    await audit(user.id, "PROCTOR_PHOTO_ADDED", "ProctorRef", saved.id, { approverEmail, status: saved.status, possibleDuplicates: saved.duplicates.length });
     const waitingOn = approverEmail ? `your reporting manager (${approverEmail})` : "an LMS administrator";
-    return json({ ok: true, message: `Saved. It is now waiting for ${waitingOn} to approve it.` });
+    return json({ ok: true, message: saved.status === "approved" ? "Saved. It will be used for your proctored tests." : `Saved, but it does not look like your LMS photo, so ${waitingOn} has to check it. Your LMS photo is used until then.` });
   } catch (error) {
     if (error instanceof ProctorError && error.status === 422) {
       const issues = ((error.body as { issues?: string[] } | null)?.issues ?? []);

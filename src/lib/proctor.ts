@@ -1,4 +1,7 @@
 import "server-only";
+import { createHash } from "node:crypto";
+import sharp from "sharp";
+import { db } from "@/lib/db";
 import { env } from "@/lib/env";
 import { fetchMasterByCodes, masterConfigured } from "@/lib/master";
 
@@ -102,6 +105,10 @@ export type ProctorRef = {
   email: string | null;
   approver_email: string | null;
   status: "pending" | "approved" | "rejected" | "replaced" | "unverified";
+  /** "profile": the person's own LMS photo, taken over as it is. "live": taken for tests, with a head turn. */
+  source: "live" | "profile";
+  /** Why a photo still waits for someone although photos are pre-approved. */
+  issues: string[];
   duplicates: Array<{ person_id: string; name: string | null; score: number }>;
   decided_by: string | null;
   decided_at: string | null;
@@ -122,7 +129,7 @@ export function listRefs(filter: { id?: string; personId?: string; status?: stri
 export type RefImages = { straight: string; turn_a: string; turn_b: string };
 
 export function createRef(person: { code: string; name: string; email: string; approverEmail: string | null }, images: RefImages) {
-  return call<{ ok: true; id: string; duplicates: ProctorRef["duplicates"] }>("/api/app/refs", {
+  return call<{ ok: true; id: string; status: ProctorRef["status"]; duplicates: ProctorRef["duplicates"] }>("/api/app/refs", {
     json: { person_id: person.code, kind: "employee", name: person.name, email: person.email, approver_email: person.approverEmail, ...images },
     signal: AbortSignal.timeout(30_000),
   });
@@ -152,12 +159,42 @@ export async function approverEmailFor(employeeCode: string): Promise<string | n
 
 // ── sessions ──
 
-export type SessionGrant = { session_id: string; token: string; status: string; mode: string; has_reference: boolean };
+type Person = { code: string; name: string; email: string };
+export type SessionGrant = { session_id: string; token: string; status: string; mode: string; has_reference: boolean; need_photo?: boolean };
 
-export function openSession(attempt: { id: string; title: string }, person: { code: string; name: string; email: string }) {
-  return call<SessionGrant>("/api/app/sessions", {
-    json: { test_id: attempt.id, test_name: attempt.title, person_id: person.code, kind: "employee", name: person.name, email: person.email },
+/** The person's compulsory LMS photo, with a name for this very picture (a locked or unlocked one is the same picture). */
+async function lmsPhoto(userId: string) {
+  const row = await db.userPhoto.findUnique({ where: { userId }, select: { image: true } });
+  return row ? { image: row.image, version: createHash("sha256").update(row.image).digest("hex").slice(0, 40) } : null;
+}
+
+/**
+ * Hands the LMS photo to the service to compare with (Dr Bhoon, 2026-12-25: photos employees have given LMS count
+ * as approved; they are audited separately). False when the picture has no single clear face.
+ */
+export async function shareLmsPhoto(userId: string, person: Person, photo?: Awaited<ReturnType<typeof lmsPhoto>>): Promise<boolean> {
+  const given = photo ?? await lmsPhoto(userId);
+  if (!given) return false;
+  try {
+    const jpeg = await sharp(given.image).jpeg({ quality: 92 }).toBuffer();     // the service reads JPEG only
+    await call("/api/app/refs/profile", {
+      json: { person_id: person.code, name: person.name, email: person.email, image: `data:image/jpeg;base64,${jpeg.toString("base64")}`, version: given.version },
+    });
+    return true;
+  } catch (error) {
+    if (!(error instanceof ProctorError && error.status === 422)) console.error("[proctor] could not share an LMS photo:", error instanceof Error ? error.message : error);
+    return false;
+  }
+}
+
+/** Opens (or, on a reload, reopens) the session of an attempt, first making sure there is a photo to compare with. */
+export async function openWatchedSession(attempt: { id: string; title: string }, userId: string, person: Person): Promise<SessionGrant> {
+  const photo = await lmsPhoto(userId);
+  const open = () => call<SessionGrant>("/api/app/sessions", {
+    json: { test_id: attempt.id, test_name: attempt.title, person_id: person.code, kind: "employee", name: person.name, email: person.email, photo_version: photo?.version },
   });
+  const grant = await open();
+  return grant.need_photo && await shareLmsPhoto(userId, person, photo) ? open() : grant;
 }
 
 export type FinishedAttempt = {
@@ -198,6 +235,7 @@ export function listSessions(limit = 200) {
 
 export type SessionDetail = {
   session: SessionRow & { reference_id: string | null; threshold: number };
+  reference: { source: ProctorRef["source"] } | null;
   frames: Array<{ id: number; at: string; trigger: string; face_count: number; score: number | null; yaw: number | null; decision: string; has_image: boolean }>;
   events: Array<{ at: string; type: string; detail: Record<string, unknown> }>;
   consent: { notice_version: string; accepted_at: string } | null;
@@ -228,13 +266,14 @@ export const REASON_WORDS: Record<string, string> = {
   app_switch: "Left the test twice (over 5 s each)",
   left_test: "Left the test once (over 5 s)",
   camera_off: "Camera off for over 30 s",
-  offline_too_long: "Offline for over 2 minutes",
+  offline_too_long: "Network lost for over 2 minutes",
   liveness_failed: "Head-turn check failed 3 times",
   start_mismatch: "Start selfie did not match the test photo",
-  no_reference: "No approved test photo",
+  no_reference: "No usable photo of the person: compared with the start selfie",
+  face_unconfirmed: "Submitted while a selfie was being asked for: the face was not confirmed",
   no_face_twice: "Out of camera for over 30 s, twice",
   not_watched: "Not watched: the camera checks never started",
-  no_contact: "Not watched all the time: nothing heard from the phone for over 3 minutes",
+  no_contact: "Network lost: nothing heard from the phone for over 3 minutes",
   no_photos: "No check photo arrived for over 15 minutes",
   camera_unavailable: "Took the test without a camera",
   check_failed: "Start photos could not be sent; took the test without the camera",
@@ -250,3 +289,9 @@ export const REF_ISSUE_WORDS: Record<string, string> = {
   not_facing: "Look straight at the camera for the first picture.",
   turn: "The head turn did not come through. Turn your head a little left, then right, when asked.",
 };
+
+/** What else was noted, without repeating the reason the test was (or would have been) stopped for. */
+export function otherFlags(session: Pick<SessionRow, "flags" | "end_reason" | "would_end">): string[] {
+  const said = new Set([session.end_reason, session.would_end]);
+  return (session.flags ?? []).filter((flag) => !said.has(flag) && !(flag === "left_test" && said.has("app_switch")));
+}

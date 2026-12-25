@@ -4,8 +4,7 @@ import { UserRole } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { audit } from "@/lib/audit";
 import { db } from "@/lib/db";
-import { activeFinalAssessment, loadFinalAttempts, NO_CLASSROOM } from "@/lib/final-schedule";
-import { afterAllowing } from "@/lib/final-sitting";
+import { grantFinalAttempt, NO_CLASSROOM } from "@/lib/final-schedule";
 import { formatIst, parseIstLocal } from "@/lib/ist";
 import { requireRole } from "@/lib/session";
 
@@ -104,24 +103,12 @@ export async function clearFinalSchedule(_: ActionState, formData: FormData): Pr
 export async function allowFinalAttempt(formData: FormData): Promise<void> {
   const actor = await requireRole(UserRole.ADMIN);
   const enrollmentId = String(formData.get("enrollmentId") ?? "");
-  const enrollment = await db.enrollment.findUnique({
-    where: { id: enrollmentId },
-    select: { id: true, courseId: true, employeeId: true, finalAttemptsAllowed: true, employee: { select: { name: true, employeeCode: true } } },
-  });
-  if (!enrollment) return;
-  const final = await activeFinalAssessment(enrollment.courseId);
-  if (!final) return;
-
-  const attempts = await loadFinalAttempts(final.id, final.timeLimitSeconds, [enrollment.employeeId]);
-  const used = attempts.get(enrollment.employeeId)?.used ?? 0;
-  const next = afterAllowing({ attemptsUsed: used, attemptsAllowed: enrollment.finalAttemptsAllowed });
-  await db.enrollment.update({
-    where: { id: enrollment.id },
-    data: { finalAttemptsAllowed: next.attemptsAllowed, finalAdminOpened: next.adminOpened },
-  });
+  const granted = await grantFinalAttempt(enrollmentId);
+  if (!granted) return;
+  const { enrollment, used, allowed } = granted;
   await audit(actor.id, "FINAL_ATTEMPT_ALLOWED", "Enrollment", enrollment.id, {
     courseId: enrollment.courseId, employeeCode: enrollment.employee.employeeCode, name: enrollment.employee.name,
-    attemptsUsed: used, attemptsAllowed: next.attemptsAllowed,
+    attemptsUsed: used, attemptsAllowed: allowed,
   });
   refresh(enrollment.courseId);
 }

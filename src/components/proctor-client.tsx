@@ -100,7 +100,8 @@ export function TestPhotoButton({ base, label }: { base: string; label: string }
 export function ProctoredTest({ base, sessionId, token, watchOnly, children }: {
   base: string; sessionId: string; token: string; watchOnly: boolean; children: ReactNode;
 }) {
-  const [state, setState] = useState<"starting" | "allowed" | "ended" | "failed" | "elsewhere">("starting");
+  const router = useRouter();
+  const [state, setState] = useState<"starting" | "allowed" | "ended" | "failed" | "blocked" | "elsewhere">("starting");
   const [message, setMessage] = useState("");
   const controller = useRef<Controller | null>(null);
   const [held, setHeld] = useState(0);
@@ -110,7 +111,7 @@ export function ProctoredTest({ base, sessionId, token, watchOnly, children }: {
     const openedAt = Date.now();
     // The test is shown from here on, watched or not: tell its clock how long it was kept waiting.
     const show = (next: "allowed" | "failed") => { setHeld(Math.round((Date.now() - openedAt) / 1000)); setState(next); };
-    const failed = (text: string) => { setMessage(text); if (watchOnly) show("failed"); else setState("ended"); };
+    const failed = (text: string) => { setMessage(text); if (watchOnly) show("failed"); else setState("blocked"); };
     // Started a tick later, so React's development double-mount does not open two consent screens.
     const timer = window.setTimeout(() => {
       loadProctor(base).then((api) => {
@@ -118,7 +119,8 @@ export function ProctoredTest({ base, sessionId, token, watchOnly, children }: {
         controller.current = api.start({
           base, sessionId, token,
           onAllowed: () => show("allowed"),
-          onEnded: (text) => { setMessage(text); setState("ended"); },
+          // The page is asked for again so that LMS records the stop at once, not only when they come back.
+          onEnded: (text) => { setMessage(text); setState("ended"); router.refresh(); },
           onError: failed,
           // Taken off this page, not just covered: its clock would otherwise run out and submit older answers.
           onElsewhere: () => setState("elsewhere"),
@@ -131,10 +133,14 @@ export function ProctoredTest({ base, sessionId, token, watchOnly, children }: {
     const submitted = () => { void controller.current?.finish(); };
     window.addEventListener(TEST_SUBMITTED, submitted);
     return () => { cancelled = true; window.clearTimeout(timer); window.removeEventListener(TEST_SUBMITTED, submitted); controller.current?.stop(); controller.current = null; };
-  }, [base, sessionId, token, watchOnly]);
+  }, [base, sessionId, token, watchOnly, router]);
 
   if (state === "ended") {
-    return <div className="card"><h2>Test stopped</h2><p>{message}</p></div>;
+    return <div className="card"><h2>Test stopped</h2><p className="message error-box" role="alert"><strong>{message}</strong></p></div>;
+  }
+  if (state === "blocked") {
+    return <div className="card"><h2>The camera check could not start</h2><p>{message} This test cannot be taken without it. Check your network and load this page again.</p>
+      <button type="button" onClick={() => window.location.reload()}>Try again</button></div>;
   }
   if (state === "elsewhere") {
     return <div className="card"><h2>This test is open in another tab</h2><p>Go on in that tab, or reload this page to continue here.</p></div>;

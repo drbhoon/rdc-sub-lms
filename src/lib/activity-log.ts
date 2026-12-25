@@ -141,6 +141,11 @@ const LABELS: Record<string, string> = {
   PROCTOR_PHOTO_APPROVED: "Approved a test photo",
   PROCTOR_PHOTO_REJECTED: "Rejected a test photo",
   PROCTOR_THRESHOLD_SET: "Changed the proctoring limit",
+  PROCTOR_STOPPING_ON: "Switched on stopping tests for violations",
+  PROCTOR_STOPPING_OFF: "Switched proctoring back to watch only",
+  TEST_STOPPED: "Test stopped by proctoring",
+  STOPPED_TEST_RETAKE: "Allowed a retake of a stopped test",
+  STOPPED_TEST_ACCEPTED: "Accepted the answers of a stopped test",
 };
 
 /** "EMPLOYEE_DELETED" read as a sentence when there is no hand-written label. */

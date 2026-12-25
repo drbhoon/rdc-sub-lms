@@ -4,6 +4,7 @@ import { AssessmentKind, AssessmentStatus, Prisma, UserRole } from "@prisma/clie
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { settleStopped, stoppedAndWaiting } from "@/lib/assessment-attempts";
 import { audit } from "@/lib/audit";
 import { parseAssessmentRows } from "@/lib/assessment-import";
 import { requireCourseBuilder } from "@/lib/course-access";
@@ -156,6 +157,16 @@ export async function startAssessment(formData: FormData) {
   if (!enrollment) redirect("/unauthorized");
   if (assessment._count.questions === 0) redirect(`/learn/courses/${assessment.courseId}`);
   const offeredCount = Math.min(assessment.questionsPerAttempt ?? assessment._count.questions, assessment._count.questions);
+
+  // Stopped by proctoring: nothing new until an administrator has decided. The proctor service is asked about the
+  // attempts still open, in case the phone never told LMS that one was stopped.
+  const open = await db.assessmentAttempt.findMany({
+    where: { assessmentId: assessment.id, employeeId: user.employeeId, status: "IN_PROGRESS", startedAt: { gt: new Date(Date.now() - 24 * 3600_000) } },
+    select: { id: true }, orderBy: { startedAt: "desc" }, take: 20,
+  });
+  await settleStopped(open.map((attempt) => attempt.id));
+  const stopped = await db.assessmentAttempt.findFirst({ where: { assessmentId: assessment.id, employeeId: user.employeeId, ...stoppedAndWaiting }, select: { id: true } });
+  if (stopped) redirect(`/learn/courses/${assessment.courseId}/assessment/${stopped.id}`);
 
   // The final is not like a module quiz. It opens only when an admin has
   // scheduled the learner's classroom, and each learner has one attempt (more
