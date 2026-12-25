@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { withBase } from "@/lib/base-path";
+import { HeldSeconds, TEST_SUBMITTED } from "@/components/test-start";
 
 /**
  * The phone side of proctoring is the proctor service's own script (rdc-proctor/static/proctor.js), loaded
@@ -13,8 +14,8 @@ import { withBase } from "@/lib/base-path";
 type RefImages = { straight: string; turn_a: string; turn_b: string };
 type Controller = { finish(): Promise<void>; stop(): void };
 type ProctorApi = {
-  captureReference(opts: { onDone(images: RefImages): Promise<string | undefined>; onCancel?(): void }): void;
-  start(opts: { base: string; sessionId: string; token: string; onAllowed(): void; onEnded(message: string): void; onError?(message: string): void }): Controller;
+  captureReference(opts: { onDone(images: RefImages): Promise<string | undefined>; onCancel?(): void }): { stop(): void };
+  start(opts: { base: string; sessionId: string; token: string; onAllowed(): void; onEnded(message: string): void; onError?(message: string): void; onElsewhere?(): void }): Controller;
 };
 
 declare global {
@@ -46,13 +47,22 @@ export function TestPhotoButton({ base, label }: { base: string; label: string }
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const capture = useRef<{ stop(): void } | null>(null);
+  const gone = useRef(false);
+
+  // Leaving the page with the camera open (the browser's Back button) must turn it off.
+  useEffect(() => {
+    gone.current = false;
+    return () => { gone.current = true; capture.current?.stop(); capture.current = null; };
+  }, []);
 
   async function open() {
     setMessage("");
     setBusy(true);
     try {
       const api = await loadProctor(base);
-      api.captureReference({
+      if (gone.current) return;
+      capture.current = api.captureReference({
         onDone: async (images) => {
           const response = await fetch(withBase("/api/proctor/reference"), {
             method: "POST",
@@ -90,39 +100,50 @@ export function TestPhotoButton({ base, label }: { base: string; label: string }
 export function ProctoredTest({ base, sessionId, token, watchOnly, children }: {
   base: string; sessionId: string; token: string; watchOnly: boolean; children: ReactNode;
 }) {
-  const [state, setState] = useState<"starting" | "allowed" | "ended" | "failed">("starting");
+  const [state, setState] = useState<"starting" | "allowed" | "ended" | "failed" | "elsewhere">("starting");
   const [message, setMessage] = useState("");
   const controller = useRef<Controller | null>(null);
+  const [held, setHeld] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
+    const openedAt = Date.now();
+    // The test is shown from here on, watched or not: tell its clock how long it was kept waiting.
+    const show = (next: "allowed" | "failed") => { setHeld(Math.round((Date.now() - openedAt) / 1000)); setState(next); };
+    const failed = (text: string) => { setMessage(text); if (watchOnly) show("failed"); else setState("ended"); };
     // Started a tick later, so React's development double-mount does not open two consent screens.
     const timer = window.setTimeout(() => {
       loadProctor(base).then((api) => {
         if (cancelled) return;
         controller.current = api.start({
           base, sessionId, token,
-          onAllowed: () => setState("allowed"),
+          onAllowed: () => show("allowed"),
           onEnded: (text) => { setMessage(text); setState("ended"); },
-          onError: (text) => { setMessage(text); setState(watchOnly ? "failed" : "ended"); },
+          onError: failed,
+          // Taken off this page, not just covered: its clock would otherwise run out and submit older answers.
+          onElsewhere: () => setState("elsewhere"),
         });
       }, (error: Error) => {
         if (cancelled) return;
-        setMessage(`Proctoring could not start: ${error.message}.`);
-        setState(watchOnly ? "failed" : "ended");
+        failed(`Proctoring could not start: ${error.message}.`);
       });
     }, 0);
-    return () => { cancelled = true; window.clearTimeout(timer); controller.current?.stop(); controller.current = null; };
+    const submitted = () => { void controller.current?.finish(); };
+    window.addEventListener(TEST_SUBMITTED, submitted);
+    return () => { cancelled = true; window.clearTimeout(timer); window.removeEventListener(TEST_SUBMITTED, submitted); controller.current?.stop(); controller.current = null; };
   }, [base, sessionId, token, watchOnly]);
 
   if (state === "ended") {
     return <div className="card"><h2>Test stopped</h2><p>{message}</p></div>;
   }
+  if (state === "elsewhere") {
+    return <div className="card"><h2>This test is open in another tab</h2><p>Go on in that tab, or reload this page to continue here.</p></div>;
+  }
   if (state === "starting") {
     return <div className="card"><p>This test is proctored. Follow the steps on the screen to begin.</p><p className="muted">If nothing appears, allow the camera for this site and reload the page.</p></div>;
   }
-  return <>
+  return <HeldSeconds.Provider value={held}>
     {state === "failed" && <p className="notice" role="status">{message} You can take the test; this has been noted.</p>}
     {children}
-  </>;
+  </HeldSeconds.Provider>;
 }

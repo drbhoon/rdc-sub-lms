@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
+import { HeldSeconds, TEST_SUBMITTED } from "@/components/test-start";
 import { combineDrafts, sameDraft, type Choice, type Draft } from "@/lib/assessment-draft";
 import { clearDeviceCopy, readDeviceCopy, sendAnswers, writeDeviceCopy } from "@/lib/attempt-client";
 
@@ -25,7 +26,9 @@ export function AssessmentPlayer({ attemptId, questions, timeLimitSeconds, initi
   const [selected, setSelected] = useState<Draft>(savedAnswers);
   const [finished, setFinished] = useState(false);
   const [expired, setExpired] = useState(false);
-  const [remaining, setRemaining] = useState(initialRemainingSeconds ?? timeLimitSeconds);
+  // Time spent on the proctoring steps has already gone from a clock that was running (a final's).
+  const held = useContext(HeldSeconds);
+  const [remaining, setRemaining] = useState(initialRemainingSeconds === undefined ? timeLimitSeconds : Math.max(0, initialRemainingSeconds - held));
   const [problem, setProblem] = useState("");
   const [sending, setSending] = useState(false);
   const [failure, setFailure] = useState("");
@@ -93,6 +96,7 @@ export function AssessmentPlayer({ attemptId, questions, timeLimitSeconds, initi
     if (reply.ok && reply.scorePercent !== undefined) {
       done.current = true;
       clearDeviceCopy(attemptId);
+      window.dispatchEvent(new Event(TEST_SUBMITTED));
       setResult({ scorePercent: reply.scorePercent, passed: Boolean(reply.passed), message: reply.message });
     } else {
       setFailure(reply.message);

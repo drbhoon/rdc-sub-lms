@@ -1,7 +1,8 @@
 import { revalidatePath } from "next/cache";
 import { saveDraft, submitAttempt } from "@/lib/assessment-attempts";
 import { readDraft } from "@/lib/assessment-draft";
-import { finishSession } from "@/lib/proctor";
+import { db } from "@/lib/db";
+import { finishSession, proctorConfigured } from "@/lib/proctor";
 import { currentUser } from "@/lib/session";
 
 /**
@@ -27,7 +28,7 @@ async function read(request: Request, context: { params: Promise<{ attemptId: st
   const body = await request.json().catch(() => null) as { answers?: unknown } | null;
   if (!body) return { refusal: json({ message: "Your answers did not arrive complete. Please try again." }, 400) };
   const { attemptId } = await context.params;
-  return { attemptId, employeeId: user.employeeId, answers: readDraft(body.answers) };
+  return { attemptId, employeeId: user.employeeId, person: { code: user.employee?.employeeCode ?? user.employeeId, name: user.employee?.name ?? user.email, email: user.email }, answers: readDraft(body.answers) };
 }
 
 export async function PUT(request: Request, context: { params: Promise<{ attemptId: string }> }) {
@@ -45,8 +46,11 @@ export async function POST(request: Request, context: { params: Promise<{ attemp
   const outcome = await submitAttempt(input.attemptId, input.employeeId, input.answers);
   if (!outcome) return json({ message: "Assessment attempt not found." }, 404);
   revalidatePath(`/learn/courses/${outcome.courseId}`);
-  // A proctored attempt's session ends with it (does nothing if it was not proctored).
-  if (!outcome.already) await finishSession(input.attemptId);
+  // A proctored attempt's session ends with it (does nothing if it was not proctored, or is already over).
+  if (proctorConfigured()) {
+    const attempt = await db.assessmentAttempt.findUnique({ where: { id: input.attemptId }, select: { id: true, startedAt: true, assessment: { select: { id: true, title: true } } } });
+    if (attempt) await finishSession({ ...attempt, person: input.person });
+  }
   const message = outcome.already ? "This attempt has already been submitted." : outcome.passed ? `Passed with ${outcome.scorePercent}%.` : `Submitted with ${outcome.scorePercent}%.`;
   return json({ message, scorePercent: outcome.scorePercent, passed: outcome.passed });
 }

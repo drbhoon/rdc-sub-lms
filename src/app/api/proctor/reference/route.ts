@@ -1,5 +1,5 @@
 import { audit } from "@/lib/audit";
-import { approverEmailFor, createRef, listRefs, ProctorError, proctorConfigured, REF_ISSUE_WORDS } from "@/lib/proctor";
+import { approverEmailFor, createRef, ProctorError, proctorConfigured, REF_ISSUE_WORDS } from "@/lib/proctor";
 import { currentUser } from "@/lib/session";
 
 /**
@@ -46,12 +46,4 @@ export async function POST(request: Request) {
     console.error("[proctor] saving a test photo failed:", error instanceof Error ? error.message : error);
     return json({ message: "The photo could not be saved just now. Please try again in a minute." }, 502);
   }
-}
-
-/** The signed-in person's own photos, newest first. */
-export async function GET() {
-  const user = await currentUser();
-  if (!user?.employee) return json({ refs: [] });
-  if (!proctorConfigured()) return json({ refs: [] });
-  return json({ refs: await listRefs({ personId: user.employee.employeeCode, limit: 5 }) });
 }

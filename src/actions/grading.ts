@@ -9,6 +9,7 @@ import { requireCourseManager } from "@/lib/course-access";
 import { buildFinalBank, checkGradingScheme, DEFAULT_COMPONENT_PASS, DEFAULT_OVERALL_PASS, normaliseScheme, passMarkFor, type GradingScheme } from "@/lib/course-grading";
 import { courseModules, schemeFromRow } from "@/lib/course-grades";
 import { db } from "@/lib/db";
+import { carryProctoring } from "@/lib/proctor";
 import { requireRole } from "@/lib/session";
 
 type ActionState = { message?: string };
@@ -119,7 +120,10 @@ export async function buildFinalAssessment(_: ActionState, formData: FormData): 
 
   const latest = await db.assessment.aggregate({ where: { courseId, kind: AssessmentKind.FINAL }, _max: { version: true } });
   const version = (latest._max.version ?? 0) + 1;
+  const replacedIds: string[] = [];
   const final = await db.$transaction(async (tx) => {
+    const replaced = await tx.assessment.findMany({ where: { courseId, kind: AssessmentKind.FINAL, status: AssessmentStatus.ACTIVE }, select: { id: true } });
+    replacedIds.push(...replaced.map((item) => item.id));
     await tx.assessment.updateMany({ where: { courseId, kind: AssessmentKind.FINAL, status: AssessmentStatus.ACTIVE }, data: { status: AssessmentStatus.INACTIVE } });
     return tx.assessment.create({
       data: {
@@ -155,8 +159,9 @@ export async function buildFinalAssessment(_: ActionState, formData: FormData): 
   await audit(actor.id, "FINAL_ASSESSMENT_BUILT", "Assessment", final.id, {
     courseId, version, bankSize: bank.questions.length, questionsPerAttempt, fromModuleQuizzes: bank.sourceAssessmentIds.length,
   });
+  const proctoring = await carryProctoring(replacedIds, final.id, actor.email);
   revalidateCourse(courseId);
-  return { message: `Final assessment v${version} is live: ${questionsPerAttempt} questions drawn at random for each learner from ${bank.questions.length} across ${quizzes.length} module quiz(zes).` };
+  return { message: `Final assessment v${version} is live: ${questionsPerAttempt} questions drawn at random for each learner from ${bank.questions.length} across ${quizzes.length} module quiz(zes).${proctoring}` };
 }
 
 const evaluationSchema = z.object({

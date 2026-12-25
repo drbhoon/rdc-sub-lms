@@ -41,19 +41,42 @@ async function call<T>(path: string, init: RequestInit & { json?: unknown } = {}
 
 // ── tests ──
 
-/** The assessment ids that are proctored. An unreachable service means none are: tests are never blocked by it. */
+/** What the service last said, for the minutes it cannot be reached. */
+let lastKnown: Set<string> | null = null;
+
+/**
+ * The assessment ids that are proctored. When the service cannot be reached, the last list it gave is used, and
+ * none if there never was one: tests are never blocked by it.
+ */
 export async function proctoredAssessmentIds(): Promise<Set<string>> {
   if (!proctorConfigured()) return new Set();
   try {
-    return new Set((await call<{ proctored: string[] }>("/api/app/tests")).proctored);
+    lastKnown = new Set((await call<{ proctored: string[] }>("/api/app/tests", { signal: AbortSignal.timeout(8_000) })).proctored);
   } catch (error) {
     console.error("[proctor] could not read proctored tests:", error instanceof Error ? error.message : error);
-    return new Set();
   }
+  return lastKnown ?? new Set();
 }
 
 export async function isProctored(assessmentId: string) {
   return (await proctoredAssessmentIds()).has(assessmentId);
+}
+
+/**
+ * A new version of a test is a new test to the proctor service, so when one replaces another the setting has to go
+ * with it; otherwise a proctored class would sit version 2 unwatched. Returns what to tell the person, if anything.
+ */
+export async function carryProctoring(replacedIds: string[], newId: string, by: string): Promise<string> {
+  if (!proctorConfigured() || !replacedIds.length) return "";
+  try {
+    const on = new Set((await call<{ proctored: string[] }>("/api/app/tests")).proctored);
+    if (on.has(newId) || !replacedIds.some((id) => on.has(id))) return "";
+    await setProctored(newId, true, by);
+    return " It stays proctored, like the version it replaces.";
+  } catch (error) {
+    console.error("[proctor] could not carry the proctoring setting over:", error instanceof Error ? error.message : error);
+    return " Please check Proctoring in the menu: whether this version is proctored could not be confirmed.";
+  }
 }
 
 export function setProctored(assessmentId: string, proctored: boolean, by: string) {
@@ -137,13 +160,27 @@ export function openSession(attempt: { id: string; title: string }, person: { co
   });
 }
 
-/** Best effort: a submitted test is never held back because the proctor did not answer. */
-export async function finishSession(attemptId: string) {
+export type FinishedAttempt = {
+  id: string; startedAt: Date; assessment: { id: string; title: string };
+  person: { code: string; name: string; email: string };
+};
+
+/**
+ * Best effort: a submitted test is never held back because the proctor did not answer. The test and the person go
+ * along so that a sitting the service never heard of (it was down when the test was opened) is listed as not watched.
+ */
+export async function finishSession(attempt: FinishedAttempt) {
   if (!proctorConfigured()) return;
   try {
-    await call("/api/app/sessions/finish", { json: { test_id: attemptId }, signal: AbortSignal.timeout(5_000) });
+    await call("/api/app/sessions/finish", {
+      json: {
+        test_id: attempt.id, test_ref: attempt.assessment.id, test_name: attempt.assessment.title, started_at: attempt.startedAt.toISOString(),
+        person_id: attempt.person.code, name: attempt.person.name, email: attempt.person.email,
+      },
+      signal: AbortSignal.timeout(5_000),
+    });
   } catch (error) {
-    console.error("[proctor] finish failed:", error instanceof Error ? error.message : error);
+    console.error("[proctor] finish failed for attempt", attempt.id, error instanceof Error ? error.message : error);
   }
 }
 
@@ -151,6 +188,8 @@ export type SessionRow = {
   id: string; test_id: string; test_name: string | null; person_id: string; name: string | null; email: string | null;
   mode: string; status: string; colour: "green" | "amber" | "red"; would_end: string | null; end_reason: string | null;
   created_at: string; started_at: string | null; ended_at: string | null; last_seen_at: string | null; flags: string[] | null;
+  /** Still open, but nothing heard from the phone for over 2 minutes. */
+  silent: boolean | null;
 };
 
 export function listSessions(limit = 200) {
@@ -194,6 +233,13 @@ export const REASON_WORDS: Record<string, string> = {
   start_mismatch: "Start selfie did not match the test photo",
   no_reference: "No approved test photo",
   no_face_twice: "Out of camera for over 30 s, twice",
+  not_watched: "Not watched: the camera checks never started",
+  no_contact: "Not watched all the time: nothing heard from the phone for over 3 minutes",
+  no_photos: "No check photo arrived for over 15 minutes",
+  camera_unavailable: "Took the test without a camera",
+  check_failed: "Start photos could not be sent; took the test without the camera",
+  start_face_unclear: "No single clear face in the start photos, 3 times",
+  reselfie_not_sent: "An asked-for selfie could not be sent once",
 };
 
 export const REF_ISSUE_WORDS: Record<string, string> = {

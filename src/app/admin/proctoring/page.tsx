@@ -8,6 +8,12 @@ import { formatIst } from "@/lib/ist";
 import { listRefs, listSessions, proctorConfig, proctorConfigured, proctoredAssessmentIds, REASON_WORDS, type ProctorConfig, type SessionRow } from "@/lib/proctor";
 import { hasRole, requireRole } from "@/lib/session";
 
+/** Green only for a sitting that was really watched: grey before it begins, amber while its phone is silent. */
+function light(s: SessionRow) {
+  if (s.colour === "green" && s.status === "created") return "grey";
+  return s.colour === "green" && s.silent ? "amber" : s.colour;
+}
+
 /** Proctoring for LMS tests: which tests are proctored, photos waiting, and every proctored sitting. */
 export default async function ProctoringAdminPage() {
   const user = await requireRole(UserRole.ADMIN);
@@ -82,12 +88,13 @@ export default async function ProctoringAdminPage() {
       <div className="table-wrap"><table>
         <thead><tr><th></th><th>Person</th><th>Test</th><th>Started</th><th>State</th><th>Notes</th></tr></thead>
         <tbody>{sessions.map((s) => <tr key={s.id}>
-          <td><span className={`proctor-dot ${s.colour}`} title={s.colour} /></td>
+          <td><span className={`proctor-dot ${light(s)}`} title={light(s)} /></td>
           <td><a href={withBase(`/admin/proctoring/${s.id}`)}><strong>{s.name ?? "-"}</strong></a><br /><span className="muted">{s.person_id}</span></td>
           <td>{s.test_name ?? "-"}</td>
           <td>{s.started_at ? formatIst(new Date(s.started_at)) : <span className="muted">not started</span>}</td>
-          <td>{s.status}{s.mode === "watch" ? <span className="muted"> (watch)</span> : null}</td>
-          <td>{s.would_end ? <strong>Would have stopped: {REASON_WORDS[s.would_end] ?? s.would_end}</strong> : null}
+          <td>{s.status === "created" ? "not started" : s.status}{s.mode === "watch" ? <span className="muted"> (watch)</span> : null}</td>
+          <td>{s.silent ? <div><strong>Nothing heard from the phone</strong> since {formatIst(new Date(s.last_seen_at!))}</div> : null}
+            {s.would_end ? <strong>Would have stopped: {REASON_WORDS[s.would_end] ?? s.would_end}</strong> : null}
             {(s.flags ?? []).filter((f) => f !== s.would_end).map((f) => <div key={f} className="muted">{REASON_WORDS[f] ?? f}</div>)}</td>
         </tr>)}</tbody>
       </table></div>

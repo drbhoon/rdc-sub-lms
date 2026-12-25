@@ -21,7 +21,12 @@ const EVENT_WORDS: Record<string, string> = {
   would_end: "Would have been stopped", ended: "Stopped", app_switch: "Left the test", app_switch_short: "Left the test briefly",
   camera_off: "Camera off", camera_off_short: "Camera off briefly", offline: "Offline", offline_short: "Offline briefly",
   no_face: "No face in view", no_face_long: "No face for over 30 s", second_person: "Second person", reselfie_missed: "Re-selfie not taken",
-  finished: "Test submitted",
+  finished: "Test submitted", reopened: "Page opened again (a reload, or another tab)",
+  not_watched: "Camera checks never started", no_contact: "Nothing heard from the phone", no_photos: "No check photos arriving",
+  camera_unavailable: "No working camera", check_failed: "Start photos could not be sent", start_face_unclear: "No single clear face in the start photos",
+  first_clear_face: "First clear face, used for comparing from here on", reselfie_not_sent: "Selfie taken but could not be sent",
+  detector_unavailable: "This phone cannot count faces itself; the server does it from small photos", face_back: "Face back in view",
+  second_person_unconfirmed: "Phone saw a second person; the photo did not show one",
 };
 
 function detailText(detail: Record<string, unknown>) {
@@ -35,6 +40,8 @@ function detailText(detail: Record<string, unknown>) {
   if (typeof detail.count === "number") parts.push(`#${detail.count}`);
   if (typeof detail.faces === "number") parts.push(`${detail.faces} faces`);
   if (typeof detail.seconds === "number") parts.push(`${detail.seconds} s`);
+  if (typeof detail.why === "string" && detail.why) parts.push(detail.why);
+  if (detail.by === "timeout") parts.push("closed by itself: the test was never submitted here");
   if (typeof detail.reason === "string") parts.push(REASON_WORDS[detail.reason] ?? detail.reason);
   return parts.join(", ");
 }
@@ -55,7 +62,7 @@ export default async function ProctorSessionPage({ params }: { params: Promise<{
   return <main className="container">
     <AdminHero icon={ScanFace} title={s.name ?? s.person_id} subtitle={`${s.test_name ?? "Test"} · ${s.person_id}`} />
     <section className="card">
-      <p><span className={`proctor-dot ${s.colour}`} /> <strong>{s.status}</strong> {s.mode === "watch" && <span className="muted">(watch only: nothing was stopped)</span>}</p>
+      <p><span className={`proctor-dot ${s.status === "created" && s.colour === "green" ? "grey" : s.colour}`} /> <strong>{s.status === "created" ? "not started" : s.status}</strong> {s.mode === "watch" && <span className="muted">(watch only: nothing was stopped)</span>}</p>
       {s.would_end && <p><strong>Would have been stopped:</strong> {REASON_WORDS[s.would_end] ?? s.would_end}</p>}
       {s.end_reason && <p><strong>Stopped:</strong> {REASON_WORDS[s.end_reason] ?? s.end_reason}</p>}
       {(s.flags ?? []).length > 0 && <p>Flags: {(s.flags ?? []).map((f) => REASON_WORDS[f] ?? f).join("; ")}</p>}

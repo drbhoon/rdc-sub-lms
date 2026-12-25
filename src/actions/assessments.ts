@@ -9,6 +9,7 @@ import { parseAssessmentRows } from "@/lib/assessment-import";
 import { requireCourseBuilder } from "@/lib/course-access";
 import { db } from "@/lib/db";
 import { decideQuizStatusChange } from "@/lib/quiz-status";
+import { carryProctoring } from "@/lib/proctor";
 import { emptyAttempts, loadFinalAttempts, loadFinalSchedules, sittingForEnrollment } from "@/lib/final-schedule";
 import { requireRole } from "@/lib/session";
 import { readTabularFile } from "@/lib/tabular-import";
@@ -92,10 +93,11 @@ export async function uploadAssessment(_: ActionState, formData: FormData): Prom
       });
     });
     await audit(actor.id, "ASSESSMENT_UPLOADED", "Assessment", assessment.id, { courseId, courseContentId, replacedAssessmentIds: replacedIds, questionCount: questions.length, questionsPerAttempt: parsed.data.questionsPerAttempt, fileName: file.name, timeLimitMinutes: parsed.data.timeLimitMinutes, shuffleQuestions: formData.get("shuffleQuestions") === "on" });
+    const proctoring = await carryProctoring(replacedIds, assessment.id, actor.email);
     revalidatePath(`/admin/courses/${courseId}`);
     revalidatePath(`/teacher/courses/${courseId}`);
     revalidatePath(`/learn/courses/${courseId}`);
-    return { message: `Assessment v${version} activated for this module with a ${questions.length}-question bank; each attempt offers ${parsed.data.questionsPerAttempt}.` };
+    return { message: `Assessment v${version} activated for this module with a ${questions.length}-question bank; each attempt offers ${parsed.data.questionsPerAttempt}.${proctoring}` };
   } catch (error) {
     return { message: error instanceof Error ? error.message : "Assessment upload failed." };
   }
@@ -126,6 +128,7 @@ export async function setAssessmentStatus(formData: FormData) {
   });
   if (outcome.decision === "apply") {
     await audit(actor.id, `ASSESSMENT_${status}`, "Assessment", assessmentId, { courseId: assessment.courseId, courseContentId: assessment.courseContentId, switchedOffAssessmentIds: outcome.switchedOff });
+    await carryProctoring(outcome.switchedOff.filter((id) => id !== assessmentId), assessmentId, actor.email);
   }
   revalidatePath(`/admin/courses/${assessment.courseId}`);
   revalidatePath(`/teacher/courses/${assessment.courseId}`);
