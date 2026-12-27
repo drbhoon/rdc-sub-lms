@@ -8,7 +8,8 @@ import { formatIst } from "@/lib/ist";
 import { requireUser } from "@/lib/session";
 
 /**
- * An employee asks to join a course. Every published, active course they are not already a learner on can be asked
+ * An employee asks to join a course. Every published, active course is listed (ones they are already on, or have
+ * asked for, are marked rather than hidden, so the list is never mistaken for a short one); any other can be asked
  * for (Dr Bhoon, 2026-12-25: all courses, not only their company's); an Admin or Super Admin approves it.
  */
 export default async function RequestCoursePage() {
@@ -38,7 +39,6 @@ export default async function RequestCoursePage() {
   const pending = requests.filter((request) => request.status === EnrollmentRequestStatus.PENDING);
   const pendingIds = new Set(pending.map((request) => request.courseId));
   const declined = new Map(requests.filter((request) => request.status === EnrollmentRequestStatus.DECLINED).map((request) => [request.courseId, request]));
-  const requestable = courses.filter((course) => !enrolledIds.has(course.id) && !pendingIds.has(course.id));
 
   return <main className="container">
     <p><Link href="/learn/courses">&larr; My courses</Link></p>
@@ -62,14 +62,15 @@ export default async function RequestCoursePage() {
     </section>}
 
     <section className="card">
-      <h2>Courses you can ask for</h2>
-      <CourseRequestList courses={requestable.map((course) => ({
+      <h2>All courses</h2>
+      <CourseRequestList courses={courses.map((course) => ({
         id: course.id,
         title: course.title,
         category: course.category,
         minutes: course.durationMinutes,
         description: course.description,
         cover: coverFor(course.title),
+        state: enrolledIds.has(course.id) ? "enrolled" : pendingIds.has(course.id) ? "pending" : "open",
         declined: declined.has(course.id),
         declinedNote: declined.get(course.id)?.declineNote ?? null,
       }))} />

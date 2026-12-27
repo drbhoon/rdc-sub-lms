@@ -4,6 +4,7 @@ import { Search } from "lucide-react";
 import { useState } from "react";
 import { requestEnrollment } from "@/actions/enrollment-requests";
 import { ActionForm } from "@/components/action-form";
+import { withBase } from "@/lib/base-path";
 
 export type RequestableCourse = {
   id: string;
@@ -12,12 +13,14 @@ export type RequestableCourse = {
   minutes: number;
   description: string;
   cover: string;
+  /** enrolled: already a learner on it; pending: a request is waiting; open: can be asked for. */
+  state: "enrolled" | "pending" | "open";
   /** A request that was declined: they can ask again. */
   declinedNote?: string | null;
   declined?: boolean;
 };
 
-/** Every course an employee can ask for, with a search box; "Request" opens a short reason box and sends it. */
+/** Every published course, with a search box; "Request" opens a short reason box and sends it. Courses already joined or asked for are marked, not hidden. */
 export function CourseRequestList({ courses }: { courses: RequestableCourse[] }) {
   const [query, setQuery] = useState("");
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
@@ -26,8 +29,8 @@ export function CourseRequestList({ courses }: { courses: RequestableCourse[] })
   return <>
     <div className="course-search" role="search">
       <Search size={18} aria-hidden="true" />
-      <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search courses by name or category" aria-label="Search courses" maxLength={100} />
-      {words.length > 0 && <span className="muted" role="status">{shown.length} of {courses.length}</span>}
+      <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search all courses by name, category or topic" aria-label="Search courses" maxLength={100} />
+      <span className="muted" role="status">{words.length ? `${shown.length} of ${courses.length}` : `${courses.length} courses`}</span>
     </div>
     <div className="request-list">
       {shown.map((course) => <div className="request-row" key={course.id}>
@@ -35,17 +38,19 @@ export function CourseRequestList({ courses }: { courses: RequestableCourse[] })
         <div className="request-text">
           <strong>{course.category} - {course.title}</strong>
           <span className="muted">{course.minutes} minutes · {course.description.length > 160 ? `${course.description.slice(0, 160)}...` : course.description}</span>
-          {course.declined && <span className="muted">Your last request was not approved{course.declinedNote ? `: ${course.declinedNote.replace(/[.!?]*$/, ".")}` : "."} You can ask again.</span>}
+          {course.declined && course.state === "open" && <span className="muted">Your last request was not approved{course.declinedNote ? `: ${course.declinedNote.replace(/[.!?]*$/, ".")}` : "."} You can ask again.</span>}
         </div>
-        <details className="request-ask">
+        {course.state === "enrolled" && <a className="button small secondary" href={withBase(`/learn/courses/${course.id}`)}>Enrolled - open</a>}
+        {course.state === "pending" && <span className="status-pill">Waiting for approval</span>}
+        {course.state === "open" && <details className="request-ask">
           <summary className="button small">Request</summary>
           <ActionForm action={requestEnrollment} submitLabel="Send request" buttonClassName="small">
             <input type="hidden" name="courseId" value={course.id} />
             <label>Why do you want this course? (optional)<input name="reason" maxLength={500} /></label>
           </ActionForm>
-        </details>
+        </details>}
       </div>)}
-      {!shown.length && <p>{words.length ? `No course matches "${query.trim()}".` : "There is no other course to request right now."}</p>}
+      {!shown.length && <p>{words.length ? `No course matches "${query.trim()}".` : "There is no published course right now."}</p>}
     </div>
   </>;
 }
