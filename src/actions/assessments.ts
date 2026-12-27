@@ -10,7 +10,7 @@ import { parseAssessmentRows } from "@/lib/assessment-import";
 import { requireCourseBuilder } from "@/lib/course-access";
 import { db } from "@/lib/db";
 import { decideQuizStatusChange } from "@/lib/quiz-status";
-import { carryProctoring } from "@/lib/proctor";
+import { carryProctoring, hasPhotoToCompare, isProctored } from "@/lib/proctor";
 import { emptyAttempts, loadFinalAttempts, loadFinalSchedules, sittingForEnrollment } from "@/lib/final-schedule";
 import { requireRole } from "@/lib/session";
 import { readTabularFile } from "@/lib/tabular-import";
@@ -182,6 +182,15 @@ export async function startAssessment(formData: FormData) {
     // Part-way through already: carry on with that attempt, never start another.
     if (sitting.state === "RESUME" && summary.resumable) redirect(`/learn/courses/${assessment.courseId}/assessment/${summary.resumable.id}`);
     if (sitting.state !== "OPEN") redirect(`/learn/courses/${assessment.courseId}`);
+  }
+
+  // Without a clear photo nobody could tell who took a proctored test: a new LMS photo first (HR's black picture,
+  // 2026-12-27). Asked before the attempt exists, so it costs them neither the attempt nor any time.
+  if (user.employee && !user.viewingAs && await isProctored(assessment.id)
+    && !(await hasPhotoToCompare(user.id, { code: user.employee.employeeCode, name: user.employee.name, email: user.email }))) {
+    await db.userPhoto.updateMany({ where: { userId: user.id }, data: { unlockedAt: new Date(), unlockedById: null } });
+    await audit(user.id, "PHOTO_CLEARER_ASKED", "User", user.id, { before: assessment.title });
+    redirect("/photo");
   }
 
   const latest = await db.assessmentAttempt.aggregate({

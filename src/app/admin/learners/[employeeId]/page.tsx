@@ -45,7 +45,7 @@ export default async function LearnerActivityPage({ params }: { params: Promise<
     },
   });
   if (!employee) notFound();
-  const photo = await db.userPhoto.findFirst({ where: { user: { employeeId: employee.id } }, select: { unlockedAt: true, updatedAt: true } });
+  const photo = await db.userPhoto.findFirst({ where: { user: { employeeId: employee.id } }, select: { unlockedAt: true, unlockedById: true, updatedAt: true } });
   // Which finished courses have a certificate to download, by the same rules the learner faces.
   const certificateCourses = new Set<string>();
   for (const enrollment of employee.enrollments) {
@@ -75,7 +75,7 @@ export default async function LearnerActivityPage({ params }: { params: Promise<
             question={`Let ${employee.name} replace their photo? They will be asked for a new one the next time they use LMS.`} />
         </>}
         {photo?.unlockedAt && <>
-          <p className="muted">You allowed a change on {formatIst(photo.unlockedAt)}. They are asked for a new photo the next time they use LMS, and it locks again when they save.</p>
+          <p className="muted">{photo.unlockedById ? "A change was allowed" : "The photo shows no clear face, so a new one was asked for"} on {formatIst(photo.unlockedAt)}. They are asked for a new photo the next time they use LMS, and it locks again when they save.</p>
           <form action={lockPhoto}><input type="hidden" name="employeeId" value={employee.id} /><button className="secondary">Withdraw permission</button></form>
         </>}
       </div>

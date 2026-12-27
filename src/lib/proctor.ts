@@ -173,17 +173,55 @@ async function lmsPhoto(userId: string) {
  * as approved; they are audited separately). False when the picture has no single clear face.
  */
 export async function shareLmsPhoto(userId: string, person: Person, photo?: Awaited<ReturnType<typeof lmsPhoto>>): Promise<boolean> {
+  return await handOverLmsPhoto(userId, person, photo) === "used";
+}
+
+/** The same, telling a picture that cannot be used from a service that did not answer. */
+export async function handOverLmsPhoto(userId: string, person: Person, photo?: Awaited<ReturnType<typeof lmsPhoto>>): Promise<"used" | "unusable" | "unknown"> {
   const given = photo ?? await lmsPhoto(userId);
-  if (!given) return false;
+  if (!given) return "unknown";
   try {
-    const jpeg = await sharp(given.image).jpeg({ quality: 92 }).toBuffer();     // the service reads JPEG only
     await call("/api/app/refs/profile", {
-      json: { person_id: person.code, name: person.name, email: person.email, image: `data:image/jpeg;base64,${jpeg.toString("base64")}`, version: given.version },
+      json: { person_id: person.code, name: person.name, email: person.email, image: await asJpegUrl(given.image), version: given.version },
     });
-    return true;
+    return "used";
   } catch (error) {
-    if (!(error instanceof ProctorError && error.status === 422)) console.error("[proctor] could not share an LMS photo:", error instanceof Error ? error.message : error);
-    return false;
+    if (error instanceof ProctorError && error.status === 422) return "unusable";
+    console.error("[proctor] could not share an LMS photo:", error instanceof Error ? error.message : error);
+    return "unknown";
+  }
+}
+
+/** The service reads JPEG only. */
+async function asJpegUrl(image: Uint8Array) {
+  return `data:image/jpeg;base64,${(await sharp(image).jpeg({ quality: 92 }).toBuffer()).toString("base64")}`;
+}
+
+/**
+ * Does this picture show one clear face? `usable`: tests can compare with it. `issues`: what a new photo should do
+ * better (REF_ISSUE_WORDS). Null when the service cannot say; nobody is kept out of LMS for that.
+ */
+export async function checkPhoto(image: Uint8Array): Promise<{ usable: boolean; issues: string[] } | null> {
+  if (!proctorConfigured()) return null;
+  try {
+    return await call<{ usable: boolean; issues: string[] }>("/api/app/photo-check", { json: { image: await asJpegUrl(image) }, signal: AbortSignal.timeout(10_000) });
+  } catch (error) {
+    console.error("[proctor] could not check a photo:", error instanceof Error ? error.message : error);
+    return null;
+  }
+}
+
+/**
+ * Before a proctored test is started: can this person be compared with a photo at all? If their LMS photo shows no
+ * clear face and they have no test photo either, anyone could take the test for them, so they are asked for a new LMS
+ * photo first. False means just that. A service that does not answer keeps nobody from a test.
+ */
+export async function hasPhotoToCompare(userId: string, person: Person): Promise<boolean> {
+  if (await handOverLmsPhoto(userId, person) !== "unusable") return true;
+  try {
+    return (await listRefs({ personId: person.code, status: "approved", limit: 1 })).length > 0;
+  } catch {
+    return true;
   }
 }
 
@@ -229,8 +267,9 @@ export type SessionRow = {
   silent: boolean | null;
 };
 
-export function listSessions(limit = 200) {
-  return call<{ sessions: SessionRow[] }>(`/api/app/sessions?limit=${limit}`).then((data) => data.sessions);
+/** The newest sittings, or with `testId` (an attempt) just that one. */
+export function listSessions(limit = 200, testId?: string) {
+  return call<{ sessions: SessionRow[] }>(`/api/app/sessions?limit=${limit}${testId ? `&test_id=${encodeURIComponent(testId)}` : ""}`).then((data) => data.sessions);
 }
 
 export type SessionDetail = {
@@ -279,6 +318,8 @@ export const REASON_WORDS: Record<string, string> = {
   check_failed: "Start photos could not be sent; took the test without the camera",
   start_face_unclear: "No single clear face in the start photos, 3 times",
   reselfie_not_sent: "An asked-for selfie could not be sent once",
+  phone_seen: "A mobile phone was seen in the camera: look at the photo",
+  focus_lost: "Something else was opened over or beside the test (over 5 s)",
 };
 
 export const REF_ISSUE_WORDS: Record<string, string> = {

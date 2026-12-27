@@ -22,6 +22,7 @@ import { IltPanel } from "@/components/ilt-panel";
 import { ReelsPanel } from "@/components/reels-panel";
 import { CourseEnrollmentPicker } from "@/components/course-enrollment-picker";
 import { ModuleActivities } from "@/components/module-activities";
+import { StoppedTestsCard } from "@/components/stopped-tests-card";
 import { CourseGradingPanel } from "@/components/course-grading-panel";
 import { LearnerQaHistory } from "@/components/learner-qa-history";
 import { loadAiHistoryLearners } from "@/lib/ai-history";
@@ -260,6 +261,7 @@ export default async function CourseAdminPage({ params, searchParams }: { params
     </section>}
 
     {view === "assessments" && <section className="form">
+        <StoppedTestsCard courseId={course.id} viewer={{ employeeId: viewer.employeeId, superAdmin: isSuperAdmin }} />
         <ModuleActivities
           courseId={course.id}
           passPercentage={course.passPercentage}

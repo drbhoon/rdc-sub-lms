@@ -7,6 +7,7 @@ import { supervisingCount } from "@/lib/kaushal-sittings";
 import { currentUser, hasRole, needsPhoto } from "@/lib/session";
 import { AppNav, type NavItem } from "@/components/app-nav";
 import { withBase } from "@/lib/base-path";
+import { stoppedAndWaiting } from "@/lib/assessment-attempts";
 import { proctorConfigured } from "@/lib/proctor";
 import { ViewOnlyGuard } from "@/components/view-only-guard";
 
@@ -50,7 +51,11 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
       { href: "/admin/assessments/ops", label: "Operational Trainee Report", heading: "Assessments" },
       { href: "/admin/assessments/sales", label: "Sales Trainee Report" },
     );
-    if (proctorConfigured()) navItems.push({ href: "/admin/proctoring", label: "Proctoring" });
+    if (proctorConfigured()) {
+      // Stopped tests waiting for a decision, counted in the label like the requests above.
+      const stopped = await db.assessmentAttempt.count({ where: stoppedAndWaiting });
+      navItems.push({ href: "/admin/proctoring", label: stopped ? `Proctoring (${stopped})` : "Proctoring" });
+    }
   }
   // Everything from here to the reels is the person's own teaching and learning, set apart from the admin pages above.
   const ownStart = navItems.length;

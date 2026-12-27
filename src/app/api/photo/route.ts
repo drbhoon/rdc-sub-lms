@@ -1,8 +1,9 @@
 import { audit } from "@/lib/audit";
 import { db } from "@/lib/db";
 import { env } from "@/lib/env";
-import { decodePhotoDataUrl, mayChangePhoto } from "@/lib/photo";
+import { decodePhotoDataUrl, mayChangePhoto, photoProblem } from "@/lib/photo";
 import { PHOTO_HEADERS, normalisePhoto } from "@/lib/photo-image";
+import { checkPhoto } from "@/lib/proctor";
 import { currentUser } from "@/lib/session";
 
 export const runtime = "nodejs";
@@ -14,7 +15,9 @@ export const dynamic = "force-dynamic";
  *   GET  the 320x320 WebP, or 404 when they have none
  *   PUT  { image: "data:image/jpeg;base64,..." } saves it, but only while they
  *        have none or an administrator has opened it for a change; the save
- *        locks it again (409 otherwise)
+ *        locks it again (409 otherwise). It has to show one clear face (422
+ *        otherwise): proctored tests compare with it, and a black picture was
+ *        once accepted (2026-12-27)
  *
  * Only ever the photo of the person signed in: the account comes from the
  * session, never from the request.
@@ -66,6 +69,10 @@ export async function PUT(request: Request) {
   }
   const image = await normalisePhoto(raw);
   if (!image) return answer(400, "The photo could not be read. Choose a JPEG or PNG.");
+  // If the proctor service does not answer, the photo is taken: nobody is kept out of LMS for that. The check of all
+  // saved photos, or the start of a proctored test, finds it later.
+  const check = await checkPhoto(image);
+  if (check?.issues.length) return answer(422, photoProblem(check.issues));
   const bytes = new Uint8Array(image);
 
   try {

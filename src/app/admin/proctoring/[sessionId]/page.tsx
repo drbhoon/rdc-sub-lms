@@ -9,14 +9,14 @@ import { db } from "@/lib/db";
 import { withBase } from "@/lib/base-path";
 import { formatIst } from "@/lib/ist";
 import { ProctorError, otherFlags, REASON_WORDS, sessionDetail, type SessionDetail } from "@/lib/proctor";
-import { requireRole } from "@/lib/session";
+import { hasRole, requireRole } from "@/lib/session";
 
 // To the second: a timeline is read second by second.
 const clock = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "numeric", minute: "2-digit", second: "2-digit", hour12: true });
 const at = (value: string) => clock.format(new Date(value));
 
 const TRIGGER_WORDS: Record<string, string> = {
-  start: "Start selfie", turn_a: "Head turn 1", turn_b: "Head turn 2", random: "Random check", reselfie: "Re-selfie", second_person: "Second person",
+  start: "Start selfie", turn_a: "Head turn 1", turn_b: "Head turn 2", random: "Random check", reselfie: "Re-selfie", second_person: "Second person", phone_seen: "Mobile phone seen",
 };
 
 const EVENT_WORDS: Record<string, string> = {
@@ -30,6 +30,7 @@ const EVENT_WORDS: Record<string, string> = {
   camera_unavailable: "No working camera", check_failed: "Start photos could not be sent", start_face_unclear: "No single clear face in the start photos",
   first_clear_face: "First clear face, used for comparing from here on", reselfie_not_sent: "Selfie taken but could not be sent",
   detector_unavailable: "This phone cannot count faces itself; the server does it from small photos", face_back: "Face back in view",
+  phone_seen: "Mobile phone seen", phone_check_unavailable: "This device cannot look for mobile phones", focus_lost: "Something else open over or beside the test",
   second_person_unconfirmed: "Phone saw a second person; the photo did not show one",
 };
 
@@ -51,7 +52,7 @@ function detailText(detail: Record<string, unknown>) {
 }
 
 export default async function ProctorSessionPage({ params }: { params: Promise<{ sessionId: string }> }) {
-  await requireRole(UserRole.ADMIN);
+  const viewer = await requireRole(UserRole.ADMIN);
   const { sessionId } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(sessionId)) notFound();
   let data: SessionDetail;
@@ -64,7 +65,7 @@ export default async function ProctorSessionPage({ params }: { params: Promise<{
   const s = data.session;
   if (s.status === "ended") await settleStopped([s.test_id]);
   const attempt = s.status === "ended"
-    ? await db.assessmentAttempt.findUnique({ where: { id: s.test_id }, select: { status: true, submittedAt: true, scorePercent: true, passed: true, draftAnswers: true, totalQuestions: true } })
+    ? await db.assessmentAttempt.findUnique({ where: { id: s.test_id }, select: { employeeId: true, status: true, submittedAt: true, scorePercent: true, passed: true, draftAnswers: true, totalQuestions: true } })
     : null;
   const usesLmsPhoto = data.reference?.source === "profile";
 
@@ -78,7 +79,8 @@ export default async function ProctorSessionPage({ params }: { params: Promise<{
       <p className="muted">Started {s.started_at ? formatIst(new Date(s.started_at)) : "-"}; ended {s.ended_at ? formatIst(new Date(s.ended_at)) : "-"}. Threshold {s.threshold.toFixed(3)}. {data.consent ? `Consent given ${formatIst(new Date(data.consent.accepted_at))} (notice ${data.consent.notice_version}).` : "No consent recorded."} {s.reference_id ? "" : "No usable photo of the person: compared with the start selfie."}</p>
       {attempt?.status === "STOPPED" && !attempt.submittedAt && <>
         <p><strong>This test waits for your decision.</strong> Until then they cannot start it again. Look at the photos and the timeline first.</p>
-        <StoppedTestActions sessionId={s.id} learner={s.name ?? s.person_id} answered={Object.keys(readDraft(attempt.draftAnswers)).length} />
+        <StoppedTestActions sessionId={s.id} learner={s.name ?? s.person_id} answered={Object.keys(readDraft(attempt.draftAnswers)).length}
+          ownTest={attempt.employeeId === viewer.employeeId && !hasRole(viewer, UserRole.SUPER_ADMIN)} />
       </>}
       {attempt?.status === "STOPPED" && attempt.submittedAt && <p><strong>Retake allowed</strong> on {formatIst(attempt.submittedAt)}.</p>}
       {attempt?.status === "SUBMITTED" && <p><strong>Answers accepted:</strong> {attempt.scorePercent}%, {attempt.passed ? "passed" : "not passed"}.</p>}

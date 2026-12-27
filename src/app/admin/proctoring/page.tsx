@@ -2,6 +2,7 @@ import { ScanFace } from "lucide-react";
 import { UserRole } from "@prisma/client";
 import { setAssessmentProctored, setProctorMode, setProctorThreshold } from "@/actions/proctor";
 import { AdminHero } from "@/components/admin-ui";
+import { PhotoCheckButton } from "@/components/photo-check-button";
 import { ProctorModeButton } from "@/components/stopped-test-actions";
 import { withBase } from "@/lib/base-path";
 import { db } from "@/lib/db";
@@ -73,7 +74,8 @@ export default async function ProctoringAdminPage() {
         <li>does not match their photo twice running, or does not take a selfie when asked;</li>
         <li>has the camera off for over 30 seconds.</li>
       </ul>
-      <p className="muted">A lost network, a head turn that did not come through and a missing photo are only noted, never a reason to stop.</p>
+      <p>A <strong>mobile phone seen in the camera</strong> warns the person and shows the sitting in red with the photo. It never stops a test, because it can be wrong: look at the photo.</p>
+      <p className="muted">Something opened over the test, a lost network, a head turn that did not come through and a missing photo are only noted, never a reason to stop.</p>
       {config && superAdmin && <ProctorModeButton action={setProctorMode} enforcing={enforcing} />}
       {config && <form action={setProctorThreshold} className="picker-tools">
         <label>Match threshold<br /><input type="number" name="threshold" step="0.01" min="0.2" max="0.8" defaultValue={config.threshold.toFixed(3)} disabled={!superAdmin} /></label>
@@ -81,6 +83,8 @@ export default async function ProctoringAdminPage() {
         <span className="muted">How alike two photos of a face are: 1 is the same picture, near 0 is different people. At or above this counts as the same person. The makers of the face software publish 0.363.</span>
       </form>}
       <p>LMS photos are used without approval. <a href={withBase("/learn/test-photo/approvals")}>Audit the photos in use{waiting ? ` (${waiting} waiting for a check)` : ""}</a></p>
+      <p className="muted">A new LMS photo is saved only if it shows one clear face. Photos saved earlier were never checked; this goes through all of them once.</p>
+      <PhotoCheckButton />
     </section>
 
     <section className="card">

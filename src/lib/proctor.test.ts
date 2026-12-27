@@ -87,6 +87,31 @@ describe("the LMS photo", () => {
   });
 });
 
+describe("a photo without one clear face", () => {
+  const person = { code: "T1", name: "T", email: "t@example.com" };
+  const answers = (map: Record<string, [number, unknown]>) => vi.stubGlobal("fetch", async (url: string | URL) => {
+    const [status, body] = map[new URL(String(url)).pathname] ?? [500, {}];
+    return new Response(JSON.stringify(body), { status });
+  });
+  it("keeps a proctored test from starting, unless they have a test photo", async () => {
+    const { hasPhotoToCompare } = await proctor();
+    answers({ "/api/app/refs/profile": [422, { issues: ["no_face"] }], "/api/app/refs": [200, { refs: [] }] });
+    expect(await hasPhotoToCompare("u1", person)).toBe(false);
+    answers({ "/api/app/refs/profile": [422, { issues: ["no_face"] }], "/api/app/refs": [200, { refs: [{ id: "r" }] }] });
+    expect(await hasPhotoToCompare("u1", person)).toBe(true);
+    answers({ "/api/app/refs/profile": [200, { ok: true }] });
+    expect(await hasPhotoToCompare("u1", person)).toBe(true);
+  });
+  it("is told by the service; one that is down keeps nobody out", async () => {
+    const { checkPhoto, hasPhotoToCompare } = await proctor();
+    answers({ "/api/app/photo-check": [200, { usable: false, issues: ["no_face"] }] });
+    expect(await checkPhoto(picture)).toEqual({ usable: false, issues: ["no_face"] });
+    vi.stubGlobal("fetch", async () => { throw new TypeError("fetch failed"); });
+    expect(await checkPhoto(picture)).toBeNull();
+    expect(await hasPhotoToCompare("u1", person)).toBe(true);
+  });
+});
+
 describe("stopped tests", () => {
   it("are told with their reason, and a service that is down stops nobody", async () => {
     vi.resetModules();

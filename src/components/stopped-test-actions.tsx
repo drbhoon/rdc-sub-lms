@@ -3,7 +3,8 @@
 import { decideStoppedTest } from "@/actions/proctor";
 
 /** What an administrator can do with a test proctoring stopped. Neither can be taken back, so both ask first. */
-export function StoppedTestActions({ sessionId, learner, answered }: { sessionId: string; learner: string; answered: number }) {
+export function StoppedTestActions({ sessionId, learner, answered, ownTest }: { sessionId: string; learner: string; answered: number; ownTest: boolean }) {
+  if (ownTest) return <p className="notice">This is your own test. Another administrator, or a Super Admin, has to decide it.</p>;
   const ask = (text: string) => (event: React.FormEvent) => { if (!window.confirm(text)) event.preventDefault(); };
   return <div className="proctor-actions">
     <form action={decideStoppedTest} onSubmit={ask(`Allow ${learner} to take this test again? They start afresh; the answers of the stopped test are not marked.`)}>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decodePhotoDataUrl, mayChangePhoto, openWithoutPhoto, photoRequired } from "./photo";
+import { askedForClearer, decodePhotoDataUrl, mayChangePhoto, openWithoutPhoto, photoProblem, photoRequired } from "./photo";
 
 describe("mayChangePhoto", () => {
   it("lets a person with no photo give one", () => {
@@ -57,5 +57,19 @@ describe("decodePhotoDataUrl", () => {
   it("refuses a picture that is too big", () => {
     const big = `data:image/png;base64,${Buffer.alloc(8_000_001).toString("base64")}`;
     expect(decodePhotoDataUrl(big)).toBeNull();
+  });
+});
+
+describe("a photo that shows no clear face", () => {
+  it("is explained to the person, whatever the service calls it", () => {
+    expect(photoProblem(["no_face"])).toContain("cannot see your face");
+    expect(photoProblem(["blurred", "not_facing"])).toMatch(/blurred.*straight/);
+    expect(photoProblem(["something_new"])).toContain("Please take another");
+  });
+  it("is told apart from an administrator's own permission", () => {
+    const now = new Date();
+    expect(askedForClearer({ unlockedAt: now, unlockedById: null })).toBe(true);
+    expect(askedForClearer({ unlockedAt: now, unlockedById: "admin" })).toBe(false);
+    expect(askedForClearer({ unlockedAt: null, unlockedById: null })).toBe(false);
   });
 });

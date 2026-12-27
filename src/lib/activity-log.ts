@@ -114,6 +114,7 @@ const LABELS: Record<string, string> = {
   STAFF_REEL_REJECTED: "Rejected a staff reel",
   STAFF_REEL_RATED: "Rated a staff reel",
   PHOTO_CHANGE_ALLOWED: "Allowed someone to change their photo",
+  PHOTO_CLEARER_ASKED: "Asked for a clearer photo",
   PHOTO_CHANGE_WITHDRAWN: "Withdrew permission to change a photo",
   VIEW_AS_LEARNER_STARTED: "Started viewing as a learner",
   VIEW_AS_LEARNER_ENDED: "Stopped viewing as a learner",

@@ -49,3 +49,28 @@ export function decodePhotoDataUrl(value: unknown): Buffer | null {
 }
 
 export const PHOTO_SIZE = 320;
+
+/** What is wrong with a photo, in words for the photo page (the codes are the proctor service's). */
+const PHOTO_ISSUES: Record<string, string> = {
+  no_face: "We cannot see your face in this photo. Face the camera in good light, with nothing covering your face.",
+  more_than_one_face: "There is more than one face in this photo. Only you should be in it.",
+  too_far: "Your face is too small in this photo. Hold the camera closer, or use Zoom below.",
+  blurred: "This photo is blurred or too dark. Hold still, in good light, and take it again.",
+  not_facing: "Look straight at the camera.",
+};
+
+/** The same for an administrator's list, about somebody else. */
+const PHOTO_ISSUES_SHORT: Record<string, string> = { no_face: "no face can be seen", more_than_one_face: "more than one face", too_far: "the face is too small" };
+
+export function photoProblemShort(issues: string[]): string {
+  return PHOTO_ISSUES_SHORT[issues[0]] ?? "no clear face";
+}
+
+export function photoProblem(issues: string[]): string {
+  return issues.map((issue) => PHOTO_ISSUES[issue]).filter(Boolean).join(" ") || "This photo does not show your face clearly. Please take another.";
+}
+
+/** Asked for by LMS itself because the saved photo shows no clear face, rather than opened by an administrator. */
+export function askedForClearer(photo: { unlockedAt: Date | null; unlockedById: string | null }): boolean {
+  return Boolean(photo.unlockedAt && !photo.unlockedById);
+}

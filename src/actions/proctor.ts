@@ -106,6 +106,7 @@ export async function decideStoppedTest(formData: FormData) {
       }
     }
     revalidatePath(`/learn/courses/${courseId}`);
+    revalidatePath(`/admin/courses/${courseId}`);
     revalidatePath(`/admin/courses/${courseId}/final`);
   }
   revalidatePath("/admin/proctoring");
