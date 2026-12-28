@@ -30,7 +30,7 @@ const EVENT_WORDS: Record<string, string> = {
   camera_unavailable: "No working camera", check_failed: "Start photos could not be sent", start_face_unclear: "No single clear face in the start photos",
   first_clear_face: "First clear face, used for comparing from here on", reselfie_not_sent: "Selfie taken but could not be sent",
   detector_unavailable: "This phone cannot count faces itself; the server does it from small photos", face_back: "Face back in view",
-  phone_seen: "Mobile phone seen", phone_check_unavailable: "This device cannot look for mobile phones", focus_lost: "Something else open over or beside the test",
+  phone_seen: "Mobile phone seen", phone_check_on: "Looking for mobile phones (time for one look)", phone_check_light: "Looking for mobile phones with the lighter detector: slow device (time for one look)", phone_check_unavailable: "This device cannot look for mobile phones", focus_lost: "Something else open over or beside the test",
   second_person_unconfirmed: "Phone saw a second person; the photo did not show one",
 };
 
