@@ -41,7 +41,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
   const workbook = new ExcelJS.Workbook();
   const sheet = workbook.addWorksheet("Course Results");
   sheet.addRow([
-    "Course", "Employee Code", "Learner", "Email", "Company", "Classroom", "Teacher Name", "Teacher Employee Code",
+    "Course", "Employee Code", "Learner", "Email", "Company", "Location", "Classroom", "Teacher Name", "Teacher Employee Code",
     ...components.map((component) => `${component.label} (weight ${component.weight}, pass ${component.passMark}%)`),
     "Course Result /100", "Complete", "Pending", "Certificate conditions", "What is missing", "Teacher Comments",
   ]);
@@ -56,6 +56,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
       enrollment.employee.name,
       enrollment.employee.email,
       enrollment.employee.company.name,
+      enrollment.employee.locationPlant ?? "",
       enrollment.classroom?.name ?? "",
       teacher.name,
       teacher.code,

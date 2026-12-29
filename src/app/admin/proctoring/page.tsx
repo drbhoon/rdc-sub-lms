@@ -44,7 +44,7 @@ export default async function ProctoringAdminPage() {
     failed = true;
   }
   const assessments = await db.assessment.findMany({
-    where: { status: "ACTIVE", course: { status: "PUBLISHED" } },
+    where: { status: "ACTIVE", course: { status: "PUBLISHED", isActive: true } },
     select: { id: true, title: true, kind: true, version: true, course: { select: { title: true } } },
     orderBy: [{ course: { title: "asc" } }, { kind: "desc" }, { title: "asc" }],
   });

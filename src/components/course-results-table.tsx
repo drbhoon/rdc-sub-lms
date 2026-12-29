@@ -13,6 +13,8 @@ export type ResultRow = {
   employeeId: string;
   name: string;
   code: string;
+  /** The employee's location (plant) from the employee master. */
+  location?: string | null;
   classroomId: string | null;
   classroomName: string | null;
   teacherUserId: string | null;
@@ -86,7 +88,7 @@ export function CourseResultsTable({ courseId, columns, rows }: { courseId: stri
       <table className="results-table">
         <thead>
           <tr>
-            <th>Learner</th><th>Classroom</th><th>Teacher</th>
+            <th>Learner</th><th>Location</th><th>Classroom</th><th>Teacher</th>
             {columns.map((column) => <th key={column.key}>{column.label}<br /><span className="muted">weight {column.weight}{column.passMark !== undefined ? ` · pass ${column.passMark}%` : ""}</span></th>)}
             <th>Course result /100</th><th>Certificate</th>
           </tr>
@@ -97,6 +99,7 @@ export function CourseResultsTable({ courseId, columns, rows }: { courseId: stri
                 {options.learners.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
               </select>
             </td>
+            <td />
             <td>
               <select aria-label="Show one classroom" value={filter.classroom} onChange={(event) => choose("classroom", event.target.value)}>
                 <option value="">All classrooms</option>
@@ -117,14 +120,15 @@ export function CourseResultsTable({ courseId, columns, rows }: { courseId: stri
         <tbody>
           {visible.map((row) => <tr key={row.id}>
             <td><strong>{row.name}</strong><br /><span className="muted">{row.code}</span></td>
+            <td>{row.location || <span className="muted">-</span>}</td>
             <td>{row.classroomName ?? <span className="muted">-</span>}</td>
             <td>{row.teacherName ? <><strong>{row.teacherName}</strong>{row.teacherCode && <><br /><span className="muted">{row.teacherCode}</span></>}</> : <span className="muted">-</span>}</td>
             {row.scores.map((score, index) => <td key={columns[index]?.key ?? index} className={row.partPassed?.[index] === false ? "result-fail" : undefined}>{scoreText(score)}</td>)}
             <td><strong>{row.total}</strong>{row.pending > 0 && <><br /><span className="muted">{row.pending} pending</span></>}</td>
             <td>{row.passed ? <><span className="result-pass">Passed</span>{row.completed && <><br /><a href={withBase(`/api/courses/${courseId}/certificate?employee=${row.employeeId}`)}>Download certificate</a></>}</> : <span className="muted">{row.pending > 0 ? "Not yet" : "Not passed"}</span>}</td>
           </tr>)}
-          {!rows.length && <tr><td colSpan={columns.length + 5}>No learners are enrolled yet.</td></tr>}
-          {rows.length > 0 && !visible.length && <tr><td colSpan={columns.length + 5}>No learner matches these choices.</td></tr>}
+          {!rows.length && <tr><td colSpan={columns.length + 6}>No learners are enrolled yet.</td></tr>}
+          {rows.length > 0 && !visible.length && <tr><td colSpan={columns.length + 6}>No learner matches these choices.</td></tr>}
         </tbody>
       </table>
     </div>

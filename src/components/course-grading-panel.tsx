@@ -31,7 +31,7 @@ export async function CourseGradingPanel({ courseId }: { courseId: string }) {
     }),
     db.enrollment.findMany({
       where: { courseId, ...learnersOnly },
-      include: { employee: { select: { id: true, name: true, employeeCode: true } }, classroom: { select: { name: true, teacherUserId: true, teacher: { select: { email: true, employee: { select: { name: true, employeeCode: true } } } } } } },
+      include: { employee: { select: { id: true, name: true, employeeCode: true, locationPlant: true } }, classroom: { select: { name: true, teacherUserId: true, teacher: { select: { email: true, employee: { select: { name: true, employeeCode: true } } } } } } },
       orderBy: { employee: { name: "asc" } },
     }),
     db.finalAssessmentSchedule.count({ where: { courseId } }),
@@ -59,6 +59,7 @@ export async function CourseGradingPanel({ courseId }: { courseId: string }) {
       employeeId: enrollment.employeeId,
       name: enrollment.employee.name,
       code: enrollment.employee.employeeCode,
+      location: enrollment.employee.locationPlant ?? null,
       classroomId: enrollment.classroomId,
       classroomName: enrollment.classroom?.name ?? null,
       teacherUserId: enrollment.classroom?.teacherUserId ?? null,
