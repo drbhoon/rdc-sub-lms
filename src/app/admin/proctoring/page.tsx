@@ -69,11 +69,12 @@ export default async function ProctoringAdminPage() {
         : <p><strong>Watch only.</strong> Every check is made and recorded, and the person sees the warnings, but nothing stops a test. A sitting that would have been stopped shows red below with the reason.</p>}
       <p>{enforcing ? "A test is stopped" : "Once switched on, a test is stopped"} when the person:</p>
       <ul>
-        <li>leaves the test twice, for over 5 seconds each time;</li>
-        <li>has another person at the phone;</li>
-        <li>does not match their photo twice running, or does not take a selfie when asked;</li>
+        <li>moves away from the test a third time, or once for over 10 seconds. Another app, another page, going out of the camera&apos;s view and covering the camera all count; under 5 seconds does not;</li>
+        <li>has another person in the picture who is still there 10 seconds after the warning;</li>
+        <li>is not the person in their photo: a photo is taken about every 30 seconds, and two running do not match;</li>
         <li>has the camera off for over 30 seconds.</li>
       </ul>
+      <p className="muted">The same rules apply to every test RDC proctors, Campus Recruitment included.</p>
       <p>A <strong>mobile phone seen in the camera</strong> warns the person and shows the sitting in red with the photo. It never stops a test, because it can be wrong: look at the photo.</p>
       <p className="muted">Something opened over the test, a lost network, a head turn that did not come through and a missing photo are only noted, never a reason to stop.</p>
       {config && superAdmin && <ProctorModeButton action={setProctorMode} enforcing={enforcing} />}

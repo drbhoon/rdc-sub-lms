@@ -118,8 +118,8 @@ describe("stopped tests", () => {
     const { stoppedReasons } = await import("./proctor-stopped");
     expect((await stoppedReasons([])).size).toBe(0);
     expect(calls).toHaveLength(0);
-    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ stopped: { a1: "app_switch" } })));
-    expect([...await stoppedReasons(["a1", "a2"])]).toEqual([["a1", "app_switch"]]);
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ stopped: { a1: "moved_away" } })));
+    expect([...await stoppedReasons(["a1", "a2"])]).toEqual([["a1", "moved_away"]]);
     vi.stubGlobal("fetch", async () => new Response("no", { status: 500 }));
     expect((await stoppedReasons(["a1"])).size).toBe(0);
     vi.stubGlobal("fetch", async () => { throw new TypeError("fetch failed"); });

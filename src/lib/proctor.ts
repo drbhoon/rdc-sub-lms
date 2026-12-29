@@ -299,9 +299,10 @@ export async function proctorImage(kind: "ref" | "frame", id: string, viewer: st
 
 /** Words for the codes the service uses. */
 export const REASON_WORDS: Record<string, string> = {
-  second_person: "Another person at the phone",
+  moved_away: "Moved away from the test for over 10 seconds, or a third time",
+  second_person: "Another person at the screen",
   identity_mismatch: "Face did not match, twice",
-  reselfie_missed: "Did not take the asked-for selfie",
+  reselfie_missed: "The second photo, after one that did not match, never came",
   app_switch: "Left the test twice (over 5 s each)",
   left_test: "Left the test once (over 5 s)",
   camera_off: "Camera off for over 30 s",
@@ -309,16 +310,20 @@ export const REASON_WORDS: Record<string, string> = {
   liveness_failed: "Head-turn check failed 3 times",
   start_mismatch: "Start selfie did not match the test photo",
   no_reference: "No usable photo of the person: compared with the start selfie",
-  face_unconfirmed: "Submitted while a selfie was being asked for: the face was not confirmed",
+  face_unconfirmed: "Submitted after a photo that did not match, before another could be taken",
   no_face_twice: "Out of camera for over 30 s, twice",
   not_watched: "Not watched: the camera checks never started",
   no_contact: "Network lost: nothing heard from the phone for over 3 minutes",
-  no_photos: "No check photo arrived for over 15 minutes",
+  no_photos: "No check photo arrived for several minutes",
   camera_unavailable: "Took the test without a camera",
   check_failed: "Start photos could not be sent; took the test without the camera",
   start_face_unclear: "No single clear face in the start photos, 3 times",
-  reselfie_not_sent: "An asked-for selfie could not be sent once",
+  reselfie_not_sent: "A second photo could not be sent",
   phone_seen: "A mobile phone was seen in the camera: look at the photo",
+  moved: "Moved away from the test, up to 10 seconds, not more than twice",
+  two_people: "Another person was in one photo: look at it",
+  face_unclear: "No clear face in the check photos for about 3 minutes",
+  released: "Stopped, then let go on by an administrator",
   focus_lost: "Something else was opened over or beside the test (over 5 s)",
 };
 
@@ -334,5 +339,6 @@ export const REF_ISSUE_WORDS: Record<string, string> = {
 /** What else was noted, without repeating the reason the test was (or would have been) stopped for. */
 export function otherFlags(session: Pick<SessionRow, "flags" | "end_reason" | "would_end">): string[] {
   const said = new Set([session.end_reason, session.would_end]);
-  return (session.flags ?? []).filter((flag) => !said.has(flag) && !(flag === "left_test" && said.has("app_switch")));
+  return (session.flags ?? []).filter((flag) => !said.has(flag) && !(flag === "left_test" && said.has("app_switch"))
+    && !(flag === "moved" && said.has("moved_away")) && !(flag === "two_people" && said.has("second_person")));
 }

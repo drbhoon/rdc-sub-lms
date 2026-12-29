@@ -16,19 +16,21 @@ const clock = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: 
 const at = (value: string) => clock.format(new Date(value));
 
 const TRIGGER_WORDS: Record<string, string> = {
-  start: "Start selfie", turn_a: "Head turn 1", turn_b: "Head turn 2", random: "Random check", reselfie: "Re-selfie", second_person: "Second person", phone_seen: "Mobile phone seen",
+  start: "Start selfie", turn_a: "Head turn 1", turn_b: "Head turn 2", random: "Random check", reselfie: "Second photo", second_person: "Second person", away: "Nobody in view?", phone_seen: "Mobile phone seen",
 };
 
 const EVENT_WORDS: Record<string, string> = {
   started: "Started", match: "Face matched", mismatch: "Face did not match", start_mismatch: "Start selfie did not match",
   liveness_failed: "Head-turn check failed", would_block: "Would have been blocked", blocked: "Blocked",
   would_end: "Would have been stopped", ended: "Stopped", app_switch: "Left the test", app_switch_short: "Left the test briefly",
+  out_of_view: "Out of the camera's view", out_of_view_short: "Out of the camera's view briefly", away_unconfirmed: "The device saw nobody; the photo shows a face",
+  face_unclear: "No clear face in the check photos", released: "Let go on by an administrator",
   camera_off: "Camera off", camera_off_short: "Camera off briefly", offline: "Offline", offline_short: "Offline briefly",
-  no_face: "No face in view", no_face_long: "No face for over 30 s", second_person: "Second person", reselfie_missed: "Re-selfie not taken",
+  no_face: "No face in view", no_face_long: "No face for over 30 s", second_person: "Second person", reselfie_missed: "The second photo never came",
   finished: "Test submitted", reopened: "Page opened again (a reload, or another tab)",
   not_watched: "Camera checks never started", no_contact: "Nothing heard from the phone", no_photos: "No check photos arriving",
   camera_unavailable: "No working camera", check_failed: "Start photos could not be sent", start_face_unclear: "No single clear face in the start photos",
-  first_clear_face: "First clear face, used for comparing from here on", reselfie_not_sent: "Selfie taken but could not be sent",
+  first_clear_face: "First clear face, used for comparing from here on", reselfie_not_sent: "A second photo could not be sent",
   detector_unavailable: "This phone cannot count faces itself; the server does it from small photos", face_back: "Face back in view",
   phone_seen: "Mobile phone seen", phone_check_on: "Looking for mobile phones (time for one look)", phone_check_light: "Looking for mobile phones with the lighter detector: slow device (time for one look)", phone_check_unavailable: "This device cannot look for mobile phones", focus_lost: "Something else open over or beside the test",
   second_person_unconfirmed: "Phone saw a second person; the photo did not show one",
@@ -44,6 +46,7 @@ function detailText(detail: Record<string, unknown>) {
   if (typeof detail.score === "number") parts.push(`score ${detail.score.toFixed(3)}`);
   if (typeof detail.count === "number") parts.push(`#${detail.count}`);
   if (typeof detail.faces === "number") parts.push(`${detail.faces} faces`);
+  if (typeof detail.matched === "number" && detail.matched) parts.push(`${detail.matched} check photos matched`);
   if (typeof detail.seconds === "number") parts.push(`${detail.seconds} s`);
   if (typeof detail.why === "string" && detail.why) parts.push(detail.why);
   if (detail.by === "timeout") parts.push("closed by itself: the test was never submitted here");
@@ -93,7 +96,7 @@ export default async function ProctorSessionPage({ params }: { params: Promise<{
         {data.frames.map((f) => <figure key={f.id}>
           {f.has_image ? <img src={withBase(`/api/proctor/image?frame=${f.id}`)} alt={TRIGGER_WORDS[f.trigger] ?? f.trigger} loading="lazy" /> : <div className="proctor-photo" />}
           <figcaption><strong>{TRIGGER_WORDS[f.trigger] ?? f.trigger}</strong><br />{at(f.at)}<br />
-            {f.score != null ? `score ${f.score.toFixed(3)}` : "no score"} · {f.face_count} face{f.face_count === 1 ? "" : "s"}</figcaption>
+            {f.score != null ? `score ${f.score.toFixed(3)}` : "no score"}{f.decision === "unclear" ? " (face not clear)" : ""} · {f.face_count} face{f.face_count === 1 ? "" : "s"}</figcaption>
         </figure>)}
       </div>
       {data.frames.length === 0 && <p>No photos.</p>}
