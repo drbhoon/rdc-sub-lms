@@ -91,10 +91,11 @@ export default async function ProctorSessionPage({ params }: { params: Promise<{
     </section>
     <section className="card">
       <h2>Photos</h2>
+      {data.photo_hours && data.frames.length > 0 && <p className="muted">Photos taken during a test are deleted {data.photo_hours} hours after they are taken. Their results and the timeline stay.</p>}
       {s.reference_id && <div className="proctor-row"><img className="proctor-photo" src={withBase(`/api/proctor/image?ref=${s.reference_id}`)} alt={usesLmsPhoto ? "LMS photo" : "Test photo"} /><div><strong>{usesLmsPhoto ? "LMS photo" : "Test photo"}</strong><p className="muted">What each photo below is compared with.</p></div></div>}
       <div className="proctor-frames">
         {data.frames.map((f) => <figure key={f.id}>
-          {f.has_image ? <img src={withBase(`/api/proctor/image?frame=${f.id}`)} alt={TRIGGER_WORDS[f.trigger] ?? f.trigger} loading="lazy" /> : <div className="proctor-photo" />}
+          {f.has_image ? <img src={withBase(`/api/proctor/image?frame=${f.id}`)} alt={TRIGGER_WORDS[f.trigger] ?? f.trigger} loading="lazy" /> : <div className="proctor-gone">Photo deleted</div>}
           <figcaption><strong>{TRIGGER_WORDS[f.trigger] ?? f.trigger}</strong><br />{at(f.at)}<br />
             {f.score != null ? `score ${f.score.toFixed(3)}` : "no score"}{f.decision === "unclear" ? " (face not clear)" : ""} · {f.face_count} face{f.face_count === 1 ? "" : "s"}</figcaption>
         </figure>)}

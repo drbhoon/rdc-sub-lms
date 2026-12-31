@@ -278,6 +278,7 @@ export type SessionDetail = {
   frames: Array<{ id: number; at: string; trigger: string; face_count: number; score: number | null; yaw: number | null; decision: string; has_image: boolean }>;
   events: Array<{ at: string; type: string; detail: Record<string, unknown> }>;
   consent: { notice_version: string; accepted_at: string } | null;
+  photo_hours?: number;                  // the service deletes each picture after this long; its result stays
 };
 
 export function sessionDetail(sessionId: string) {

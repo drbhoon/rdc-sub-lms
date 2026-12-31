@@ -887,6 +887,7 @@ table[data-xl] th[data-sort="desc"]::after { content:"\25BC"; color:#1d4ed8; }
 .proctor-frames { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:.8rem; }
 .proctor-frames figure { margin:0; }
 .proctor-frames img { width:100%; aspect-ratio:3/4; object-fit:cover; border-radius:8px; background:#eef0f2; }
+.proctor-gone { border-radius:8px; background:#eef0f2; color:#5b6472; font-size:.8rem; padding:.7rem .5rem; text-align:center; }
 .proctor-frames figcaption { font-size:.8rem; margin-top:.25rem; }
 .notice { border-left:4px solid #d97706; background:#fff7e0; padding:.6rem .8rem; border-radius:6px; }
 .photo-hidden { position:absolute; width:1px; height:1px; opacity:0; pointer-events:none; }
