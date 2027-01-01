@@ -2,35 +2,42 @@ import { Users } from "lucide-react";
 import { UserRole } from "@prisma/client";
 import { clearKaushalOverride, runKaushalNow, saveKaushalCompanies, setKaushalAutomation, setKaushalMembership, uploadKaushalStatus } from "@/actions/kaushal-scheme";
 import { db } from "@/lib/db";
-import { kaushalPreview, type RunSummary } from "@/lib/kaushal-automation";
+import { kaushalCourses, kaushalEnrolments, kaushalPreview, type RunSummary } from "@/lib/kaushal-automation";
+import { KaushalCell } from "@/components/kaushal-chip";
 import { ActionForm } from "@/components/action-form";
 import { AdminHero } from "@/components/admin-ui";
 import { CollapsibleCard } from "@/components/collapsible-card";
 import { withBase } from "@/lib/base-path";
 import { formatIst, formatIstDate } from "@/lib/ist";
-import { CATEGORY_NAME, FUNCTIONS, FUNCTION_NAME, type Category, type Colour } from "@/lib/kaushal-scheme";
+import { CATEGORY_NAME, FUNCTIONS, FUNCTION_NAME, type Category } from "@/lib/kaushal-scheme";
 import { kaushalRoster, loadKaushalCompanies, plantIndex } from "@/lib/kaushal-standing";
 import { hasRole, requireRole } from "@/lib/session";
 
 const SHOWN = 300;
 const CATEGORIES: Category[] = ["STAFF", "STAFF_TP", "CUB", "COLT", "COLT_TP", "ADDED"];
 
-function Chip({ colour, title }: { colour: Colour; title: string }) {
-  return <span className={`k-chip k-${colour.toLowerCase()}`} title={title}>{colour[0]}</span>;
-}
-
 /**
  * Everyone in Kaushal, worked out from the employee master; their colours, score and target; and the people the
  * rules leave out that a Super Admin may want to check. Adding or removing someone (with a reason) is the only
  * thing typed in by hand.
  */
-export default async function KaushalMembersPage({ searchParams }: { searchParams: Promise<{ q?: string; category?: string; plant?: string; target?: string }> }) {
+export default async function KaushalMembersPage({ searchParams }: { searchParams: Promise<{ q?: string; category?: string; plant?: string; target?: string; enrolled?: string }> }) {
   const user = await requireRole(UserRole.ADMIN);
   const superAdmin = hasRole(user, "SUPER_ADMIN");
   const params = await searchParams;
-  const [{ members, outsiders }, companies, settings, preview] = await Promise.all([
+  const [{ members, outsiders }, companies, settings, preview, enrolments] = await Promise.all([
     kaushalRoster(), loadKaushalCompanies(), db.kaushalSettings.findUnique({ where: { id: "default" } }), kaushalPreview(),
+    kaushalCourses().then((courses) => kaushalEnrolments(courses)),
   ]);
+  // Enrolled on each Kaushal course, members only; and anyone on a Kaushal course who is not a member.
+  const memberIds = new Set(members.map((member) => member.employeeId));
+  const enrolledOn = (employeeId: string) => enrolments.get(employeeId) ?? {};
+  const isEnrolled = (employeeId: string) => Object.keys(enrolledOn(employeeId)).length > 0;
+  const enrolledCount = Object.fromEntries(FUNCTIONS.map((fn) => [fn, members.filter((member) => enrolledOn(member.employeeId)[fn]).length]));
+  const enrolledOutside = [...enrolments.keys()].filter((id) => !memberIds.has(id));
+  const outsideNames = enrolledOutside.length
+    ? await db.employee.findMany({ where: { id: { in: enrolledOutside.slice(0, 20) } }, select: { name: true, employeeCode: true } })
+    : [];
   const automationOn = Boolean(settings?.automationOn);
   const lastRun = settings?.lastRunSummary as RunSummary | null | undefined;
   const { overall } = plantIndex(members);
@@ -40,9 +47,10 @@ export default async function KaushalMembersPage({ searchParams }: { searchParam
     (!q || `${member.name} ${member.code} ${member.designation} ${member.role ?? ""}`.toLowerCase().includes(q))
     && (!params.category || member.category === params.category)
     && (!params.plant || (member.location ?? "Unknown") === params.plant)
-    && (!params.target || (params.target === "met" ? member.target.met : !member.target.met)));
+    && (!params.target || (params.target === "met" ? member.target.met : !member.target.met))
+    && (!params.enrolled || (params.enrolled === "yes" ? isEnrolled(member.employeeId) : !isEnrolled(member.employeeId))));
   const count = (category: Category) => members.filter((member) => member.category === category).length;
-  const filtered = Boolean(q || params.category || params.plant || params.target);
+  const filtered = Boolean(q || params.category || params.plant || params.target || params.enrolled);
 
   return <main className="container wide">
     <AdminHero icon={Users} title="Kaushal members" subtitle="Who is in Kaushal, their colour in each function, Kaushal score and target. Worked out from the employee master." />
@@ -52,7 +60,9 @@ export default async function KaushalMembersPage({ searchParams }: { searchParam
       <div className="score-box"><span>Kaushal index</span><strong>{overall ?? "-"}</strong></div>
       <div className="score-box"><span>Cubs / Colts</span><strong>{count("CUB")} / {count("COLT") + count("COLT_TP")}</strong></div>
       <div className="score-box"><span>Target met</span><strong>{members.filter((member) => member.target.met).length}</strong></div>
+      <div className="score-box"><span>Enrolled B / M / T</span><strong>{FUNCTIONS.map((fn) => enrolledCount[fn]).join(" / ")}</strong></div>
     </section>
+    {enrolledOutside.length > 0 && <p className="muted">{enrolledOutside.length} {enrolledOutside.length === 1 ? "person is" : "people are"} enrolled on a Kaushal course but not a Kaushal member, so not counted above: {outsideNames.map((row) => `${row.name} (${row.employeeCode})`).join(", ")}{enrolledOutside.length > outsideNames.length ? " and others" : ""}. Check them under &quot;Left out&quot; below.</p>}
 
     <section className={`card k-automation ${automationOn ? "k-on" : "k-off"}`}>
       <h2>Automation: {automationOn ? "ON" : "OFF"}</h2>
@@ -88,13 +98,18 @@ export default async function KaushalMembersPage({ searchParams }: { searchParam
           <option value="met">Target met</option>
           <option value="open">Target not met</option>
         </select>
+        <select name="enrolled" defaultValue={params.enrolled ?? ""} aria-label="Enrolled">
+          <option value="">Enrolled or not</option>
+          <option value="yes">Enrolled on a Kaushal course</option>
+          <option value="no">Not enrolled</option>
+        </select>
         <div className="k-filter-buttons">
           <button type="submit">Show</button>
           {filtered && <a className="button secondary" href={withBase("/admin/kaushal-members")}>Clear</a>}
           <a className="button secondary" href={withBase("/api/kaushal-scheme/members.xlsx")}>Download Excel</a>
         </div>
       </form>
-      <p className="muted">{shown.length} of {members.length} shown{shown.length > SHOWN ? `, the first ${SHOWN} below; narrow the search or download the Excel for all` : ""}. B, M, T = Batching, Materials, Technical. A colour with no test or file yet counts as Red.</p>
+      <p className="muted">{shown.length} of {members.length} shown{shown.length > SHOWN ? `, the first ${SHOWN} below; narrow the search or download the Excel for all` : ""}. B, M, T = Batching, Materials, Technical. A colour with no test or file yet counts as Red. &quot;Enrolled&quot; under a colour means they are on that Kaushal course.</p>
       <div className="table-wrap"><table className="table-compact">
         <thead><tr><th>Person</th><th>Category</th><th>Plant</th><th>B</th><th>M</th><th>T</th><th>Score</th><th>Target</th><th>Next course</th>{superAdmin && <th>Kaushal</th>}</tr></thead>
         <tbody>
@@ -102,11 +117,7 @@ export default async function KaushalMembersPage({ searchParams }: { searchParam
             <td><strong>{member.name}</strong><br /><span className="muted">{member.code} · {member.role || member.designation}{member.dateOfJoining ? ` · joined ${formatIstDate(member.dateOfJoining)}` : ""}</span></td>
             <td>{CATEGORY_NAME[member.category]}{member.placement.salesTrainee && <><br /><span className="muted">Sales: Technical only, not in the index</span></>}{member.category !== "STAFF" && member.category !== "STAFF_TP" && <><br /><span className="muted">{member.placement.why}</span></>}</td>
             <td>{member.location ?? "-"}{member.plantCode && <><br /><span className="muted">{member.plantCode}</span></>}</td>
-            {FUNCTIONS.map((fn) => {
-              const state = member.functions[fn];
-              const from = state.source === "TEST" ? `test ${state.percent}%` : state.source === "FILE" ? "status file" : "not taken";
-              return <td key={fn}><Chip colour={state.colour} title={`${FUNCTION_NAME[fn]}: ${state.colour.toLowerCase()} (${from})`} /></td>;
-            })}
+            {FUNCTIONS.map((fn) => <td key={fn}><KaushalCell fn={fn} state={member.functions[fn]} enrolment={enrolledOn(member.employeeId)[fn]} /></td>)}
             <td><strong>{member.score}</strong></td>
             <td className={member.target.met ? "result-pass" : undefined}>{member.target.met ? "Met" : member.target.text}{!member.target.met && member.target.due && <><br /><span className="muted">by {formatIstDate(member.target.due)}</span></>}</td>
             <td>{member.first ? FUNCTION_NAME[member.first] : <span className="muted">All Green</span>}<br /><span className="muted">{member.order.map((fn) => FUNCTION_NAME[fn][0]).join(" → ")}</span></td>

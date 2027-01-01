@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import "./globals.css";
 import { db } from "@/lib/db";
+import { kaushalTeamScope } from "@/lib/kaushal-standing";
 import { logout } from "@/actions/auth";
 import { currentUser, hasRole, needsPhoto } from "@/lib/session";
 import { AppNav, type NavItem } from "@/components/app-nav";
@@ -69,6 +70,8 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
       const inKaushal = await db.enrollment.count({ where: { employeeId: user.employeeId, isTeacherPreview: false, course: { kaushalType: { not: null } } } })
         || await db.kaushalMailLog.count({ where: { employeeId: user.employeeId } });
       if (inKaushal) navItems.push({ href: "/learn/kaushal", label: "My Kaushal" });
+      // A Plant Manager, the PM's reporting manager and the Business Head above: the Kaushal members of their plants.
+      if ((await kaushalTeamScope(user.employee?.employeeCode)).size) navItems.push({ href: "/learn/kaushal-team", label: "Kaushal: my plants" });
     }
     if (user.employeeId) navItems.push({ href: "/learn/request", label: "Request a course" }, { href: "/learn/achievements", label: "My points and badges" }, { href: "/learn/leaderboard", label: "Leaderboard" });
   }

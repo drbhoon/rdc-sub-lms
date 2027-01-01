@@ -146,6 +146,9 @@ model Employee {
   locationPlant      String?
   status             EmployeeStatus        @default(ACTIVE)
   managerName        String?
+  /// The employee master's reporting manager code (ZingHR ReportingManagerCode; Truein Manager ID for off roll).
+  /// Used for the Kaushal "my plants" page: a Plant Manager, their reporting manager and the one above see the plant.
+  reportingManagerCode String?
   mobileNumber       String?
   /// Where this person came from: MASTER (brought in or refreshed by the sync
   /// from the employee master) or UPLOAD (added here: template, roster or the
@@ -197,6 +200,7 @@ model Employee {
   @@index([companyId, status])
   @@index([personId])
   @@index([archivedAt])
+  @@index([reportingManagerCode])
 }
 
 model User {

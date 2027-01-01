@@ -202,6 +202,7 @@ export async function syncEmployeesFromMaster(sources: MasterSource[] = []): Pro
           const designation = text(person.designation);
           const location = text(person.location);
           const manager = text(person.manager_name);
+          const managerCode = text(person.reporting_manager_code);
           const mobile = text(person.contact_number);
           // For Kaushal: date of joining, plant code, role, and on roll or third party.
           const joined = masterJoiningDate(person);
@@ -222,6 +223,7 @@ export async function syncEmployeesFromMaster(sources: MasterSource[] = []): Pro
             ...(designation ? { designation } : {}),
             ...(location ? { locationPlant: location } : {}),
             ...(manager ? { managerName: manager } : {}),
+            ...(managerCode ? { reportingManagerCode: managerCode } : {}),
             ...(mobile ? { mobileNumber: mobile } : {}),
             ...(joined ? { dateOfJoining: joined } : {}),
             // On roll, ZingHR sends a plant code for everyone at a plant, so a blank one means they are no longer at a
@@ -249,6 +251,7 @@ export async function syncEmployeesFromMaster(sources: MasterSource[] = []): Pro
               designation: designation || "Not specified",
               locationPlant: location || null,
               managerName: manager || null,
+              reportingManagerCode: managerCode || null,
               mobileNumber: mobile || null,
               dateOfJoining: joined,
               plantCode: plantCode || null,

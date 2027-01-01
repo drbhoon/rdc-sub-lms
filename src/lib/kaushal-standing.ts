@@ -1,6 +1,7 @@
 // Not server-only: the worker runs the Kaushal automation from this too.
 import { db } from "@/lib/db";
 import { summarize } from "@/lib/kaushal-rules";
+import { plantsInCharge, type PlantScope } from "@/lib/kaushal-team";
 import {
   FUNCTIONS, averageScore, colourForPercent, functionOfType, kaushalScore, ownFunction, placePerson, targetFor,
   traineeBatchSizes, withOverride, firstFunction, functionOrder,
@@ -184,6 +185,8 @@ export type PlantRow = {
   people: number;
   index: number;
   counts: Record<KaushalFunction, Record<Colour, number>>;
+  /** The members counted in this plant (for the "my plants" page). */
+  memberIds: string[];
 };
 
 /**
@@ -228,6 +231,7 @@ export function plantIndex(everyone: Member[]): { plants: PlantRow[]; overall: n
     return {
       key, plantCode: code, plant: code ? nameOf.get(code) ?? code : group[0].location ?? "Unknown",
       people: group.length, index: averageScore(group.map((member) => member.score)) ?? 0, counts,
+      memberIds: group.map((member) => member.employeeId),
     };
   }).sort((a, b) => a.plant.localeCompare(b.plant));
   return { plants, overall: averageScore(members.map((member) => member.score)) };
@@ -241,6 +245,27 @@ function editDistance(a: string, b: string) {
     previous = current;
   }
   return previous[b.length];
+}
+
+/**
+ * The plants a signed-in employee may see on the Kaushal "my plants" page: as the plant's PM, the PM's RM, or the
+ * Business Head (RM of RM). Reads only the people two reporting levels below them.
+ */
+export async function kaushalTeamScope(viewerCode: string | null | undefined): Promise<PlantScope> {
+  const me = String(viewerCode ?? "").trim();
+  if (!me) return new Map();
+  const active = { status: "ACTIVE" as const, archivedAt: null };
+  const pick = { employeeCode: true, masterRole: true, plantCode: true, reportingManagerCode: true } as const;
+  const [self, direct] = await Promise.all([
+    db.employee.findMany({ where: { ...active, employeeCode: { equals: me, mode: "insensitive" } }, select: pick }),
+    db.employee.findMany({ where: { ...active, reportingManagerCode: { equals: me, mode: "insensitive" } }, select: pick }),
+  ]);
+  const second = direct.length
+    ? await db.employee.findMany({ where: { ...active, reportingManagerCode: { in: direct.map((row) => row.employeeCode), mode: "insensitive" } }, select: pick })
+    : [];
+  return plantsInCharge(me, [...self, ...direct, ...second].map((row) => ({
+    code: row.employeeCode, role: row.masterRole, plantCode: row.plantCode, managerCode: row.reportingManagerCode,
+  })));
 }
 
 export { colourRank };
