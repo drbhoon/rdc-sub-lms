@@ -1009,3 +1009,4 @@ table[data-xl] th[data-sort="desc"]::after { content:"\25BC"; color:#1d4ed8; }
 .k-automation.k-on { border-left:5px solid #2e9e4f; }
 .k-automation.k-off { border-left:5px solid #b8c2d1; }
 .k-enrolled { display:inline-block; margin-top:2px; font-size:.7rem; font-weight:600; color:var(--blue); white-space:nowrap; }
+.notice.success { border-left-color:var(--success); background:#e8f6ee; }

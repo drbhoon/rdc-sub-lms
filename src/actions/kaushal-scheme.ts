@@ -8,7 +8,8 @@ import { db } from "@/lib/db";
 import { FUNCTIONS, FUNCTION_NAME, barredWhy, parseColour } from "@/lib/kaushal-scheme";
 import { loadKaushalCompanies } from "@/lib/kaushal-standing";
 import { requireRole, requireUser } from "@/lib/session";
-import { kaushalPlans, runKaushalAutomation } from "@/lib/kaushal-automation";
+import { runKaushalAutomation } from "@/lib/kaushal-automation";
+import { addKaushalCourses } from "@/lib/kaushal-self-enrol";
 import { getField, readTabularFile } from "@/lib/tabular-import";
 import { isKaushalIndexWorkbook, readKaushalIndex, type IndexSheet } from "@/lib/kaushal-index-import";
 import ExcelJS from "exceljs";
@@ -197,23 +198,9 @@ export async function enrolMeInKaushal(_: State, formData: FormData): Promise<St
   const user = await requireUser();
   if (user.viewingAs) return { message: "You are viewing another person's account, so nothing can be changed." };
   if (!user.employeeId) return { message: "Learner profile required." };
-  const { plans, courses } = await kaushalPlans(new Date(), user.employeeId);
-  const mine = plans[0];
-  if (!mine) return { message: "You are not in the Kaushal scheme." };
-  const wanted = String(formData.get("fn") ?? "");
-  const chosen = wanted === "all" ? mine.plan.offer : mine.plan.offer.filter((fn) => fn === wanted);
-  if (!chosen.length) return { message: "That course is not open to add." };
-  for (const fn of chosen) {
-    const course = courses[fn];
-    if (!course) continue;
-    await db.enrollment.upsert({
-      where: { employeeId_courseId: { employeeId: user.employeeId, courseId: course.id } },
-      create: { employeeId: user.employeeId, courseId: course.id },
-      update: {},
-    });
-    await audit(user.id, "KAUSHAL_SELF_ENROLLED", "Course", course.id, { function: fn });
-  }
+  const result = await addKaushalCourses(user.employeeId, user.id, String(formData.get("fn") ?? ""));
+  if (!result.ok) return { message: result.reason === "not-member" ? "You are not in the Kaushal scheme." : "That course is not open to add." };
   revalidatePath("/learn/kaushal");
   revalidatePath("/learn/courses");
-  return { message: `Added: ${chosen.map((fn) => `Kaushal ${FUNCTION_NAME[fn]}`).join(", ")}. ${chosen.length === 1 ? "It is" : "They are"} in My courses.` };
+  return { message: `Added: ${result.added.map((fn) => `Kaushal ${FUNCTION_NAME[fn]}`).join(", ")}. ${result.added.length === 1 ? "It is" : "They are"} in My courses.` };
 }

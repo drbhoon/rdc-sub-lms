@@ -3,14 +3,20 @@ import { enrolMeInKaushal } from "@/actions/kaushal-scheme";
 import { ActionForm } from "@/components/action-form";
 import { formatIstDate } from "@/lib/ist";
 import { kaushalPlans } from "@/lib/kaushal-automation";
-import { CATEGORY_NAME, FUNCTIONS, FUNCTION_NAME, MARKS, type Colour } from "@/lib/kaushal-scheme";
+import { CATEGORY_NAME, FUNCTIONS, FUNCTION_NAME, MARKS, type Colour, type KaushalFunction } from "@/lib/kaushal-scheme";
 import { requireUser } from "@/lib/session";
 
 const WORD: Record<Colour, string> = { GREEN: "Green", YELLOW: "Yellow", RED: "Red" };
 
 /** A member's own Kaushal: colours, score, target, and the courses to finish or add. */
-export default async function MyKaushalPage() {
+export default async function MyKaushalPage({ searchParams }: { searchParams: Promise<{ added?: string; asked?: string }> }) {
   const user = await requireUser();
+  const { added, asked } = await searchParams;
+  // Back from an "Add Kaushal …" link in an e-mail: say what was added, or why nothing was.
+  const addedNames = (added ?? "").split("-").filter((fn): fn is KaushalFunction => (FUNCTIONS as readonly string[]).includes(fn)).map((fn) => `Kaushal ${FUNCTION_NAME[fn]}`);
+  const addedNote = added === undefined ? null
+    : addedNames.length ? `Added: ${addedNames.join(", ")}. ${addedNames.length === 1 ? "It is" : "They are"} in My courses.`
+    : `Nothing was added${asked && (FUNCTIONS as readonly string[]).includes(asked) ? `: Kaushal ${FUNCTION_NAME[asked as KaushalFunction]} is already in your courses, already Green, or not open yet` : ": the courses are already in your courses or already Green"}.`;
   const { plans, courses } = user.employeeId ? await kaushalPlans(new Date(), user.employeeId) : { plans: [], courses: {} };
   const mine = plans[0];
   if (!mine) {
@@ -21,6 +27,7 @@ export default async function MyKaushalPage() {
   }
   const { member, plan, enrolments } = mine;
   return <main className="container">
+    {addedNote && <p className={addedNames.length ? "notice success" : "notice"} role="status">{addedNote}</p>}
     <section className="card">
       <span className="badge">{CATEGORY_NAME[member.category]}</span>
       <h1>My Kaushal</h1>

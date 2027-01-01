@@ -80,7 +80,7 @@ describe("e-mails", () => {
     const message = enrolledMessage({ name: "Ravi", enrolled: { fn: "batching", courseId: "cB" }, offer: ["materials", "technical"] }, "https://hr.rdcc.ai/lms/");
     expect(message.subject).toBe("Kaushal: you are enrolled in Kaushal Batching");
     expect(message.text).toContain("one, two or all of them");
-    expect(message.text).toContain("https://hr.rdcc.ai/lms/learn/kaushal");
+    expect(message.text).toContain("https://hr.rdcc.ai/lms/learn/kaushal/add/materials");
   });
   it("invitation: choose one, two or all, with the LMS's choice and date", () => {
     const message = inviteMessage({ name: "Ravi", offer: ["batching", "materials", "technical"], backstop: { fn: "batching", date: "08 Feb 2027" } }, "https://hr.rdcc.ai/lms");
@@ -98,6 +98,24 @@ describe("e-mails", () => {
       target: { text: "Green in all three", met: false }, toFinish: [], retakeOn: [], offer: ["materials", "technical"],
     }, "https://hr.rdcc.ai/lms");
     expect(message.text).toContain("Add at least one now: Kaushal Materials and Kaushal Technical");
+  });
+  it("every e-mail that offers courses has an Add link per course, and one for all, that adds after sign-in", () => {
+    const weekly = weeklyMessage({
+      name: "Ravi", colours: { batching: "GREEN", materials: "RED", technical: "RED" }, required: [...all], score: 2.3,
+      target: { text: "Green in all three", met: false }, toFinish: [], retakeOn: [], offer: ["materials", "technical"],
+    }, "https://hr.rdcc.ai/lms");
+    const invite = inviteMessage({ name: "Ravi", offer: ["batching", "materials", "technical"], backstop: { fn: "batching", date: "08 Feb 2027" } }, "https://hr.rdcc.ai/lms");
+    const enrolled = enrolledMessage({ name: "Ravi", enrolled: { fn: "batching", courseId: "cB" }, offer: ["technical"] }, "https://hr.rdcc.ai/lms/");
+    for (const message of [weekly, invite]) {
+      expect(message.text).toContain("it is added as soon as you sign in");
+      expect(message.html).toContain('href="https://hr.rdcc.ai/lms/learn/kaushal/add/all"');
+    }
+    expect(weekly.text).toContain("Add Kaushal Materials: https://hr.rdcc.ai/lms/learn/kaushal/add/materials");
+    expect(weekly.html).toContain('<a href="https://hr.rdcc.ai/lms/learn/kaushal/add/technical">Add Kaushal Technical</a>');
+    expect(invite.text).toContain("Add Kaushal Batching: https://hr.rdcc.ai/lms/learn/kaushal/add/batching");
+    // One course left: its own link, no "all".
+    expect(enrolled.text).toContain("Add Kaushal Technical: https://hr.rdcc.ai/lms/learn/kaushal/add/technical");
+    expect(enrolled.text).not.toContain("/add/all");
   });
   it("weekly mail shows own score and what is left", () => {
     const message = weeklyMessage({
