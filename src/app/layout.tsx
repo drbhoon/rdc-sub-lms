@@ -46,7 +46,9 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
     // Who did what in the last seven days: the Super Admin's own check on the other administrators.
     if (hasRole(user, "SUPER_ADMIN")) navItems.push({ href: "/admin/activity", label: "Activity history" }, { href: "/admin/gamification", label: "Points and badges" });
     navItems.push(
-      { href: "/admin/kaushal", label: "Kaushal results", groupStart: true },
+      { href: "/admin/kaushal-members", label: "Kaushal members", groupStart: true },
+      { href: "/admin/kaushal-index", label: "Kaushal plant index" },
+      { href: "/admin/kaushal", label: "Kaushal results" },
       { href: "/admin/kaushal-sittings", label: "Kaushal sittings" },
       { href: "/admin/kaushal-questions", label: "Kaushal questions" },
       // The monthly trainee reports, as sub-items of Assessments. More assessments will join them here.

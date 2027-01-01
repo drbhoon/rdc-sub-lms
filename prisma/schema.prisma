@@ -155,6 +155,12 @@ model Employee {
   source             String?
   /// When the sync last found this person in the master.
   masterSeenAt       DateTime?
+  /// From the employee master, for Kaushal (lib/kaushal-scheme.ts): date of joining, ZingHR plant code (on roll
+  /// only; none = not at a plant), ZingHR Role / Truein staff function, and "onroll" or "offroll" (third party).
+  dateOfJoining      DateTime?             @db.Date
+  plantCode          String?
+  masterRole         String?
+  rollType           String?
   /// Set when this person leaves the active list: they left (the master says so),
   /// were replaced by a newer record of the same person, or an admin archived them.
   /// Archived people keep every record and report but are hidden from the Employees
@@ -182,6 +188,8 @@ model Employee {
   activeDays         LearnerActiveDay[]
   certificateAwards  CertificateAward[]
   achievementSeen    AchievementSeen?
+  kaushalBaselines   KaushalBaseline[]
+  kaushalOverride    KaushalOverride?
   createdAt          DateTime              @default(now())
   updatedAt          DateTime              @updatedAt
 
@@ -1350,4 +1358,41 @@ model AchievementSeen {
   badgeKeys  Json
   updatedAt  DateTime @updatedAt
   employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+}
+
+/// Kaushal starting colour per function, from Dr Bhoon's status file (Employee Code + Batching/Materials/Technical).
+/// A Kaushal test result taken after the upload replaces it.
+model KaushalBaseline {
+  employeeId   String
+  /// batching | materials | technical
+  function     String
+  /// GREEN | YELLOW | RED
+  colour       String
+  uploadedAt   DateTime @default(now())
+  uploadedById String?
+  employee     Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@id([employeeId, function])
+}
+
+/// A Super Admin put someone into Kaushal who the rules leave out (included = true), or took out someone the rules
+/// put in (included = false). Always with a reason. The only human step in Kaushal.
+model KaushalOverride {
+  employeeId  String   @id
+  included    Boolean
+  reason      String
+  changedById String?
+  changedAt   DateTime @default(now())
+  employee    Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+}
+
+/// Kaushal scheme settings. One row, id "default".
+model KaushalSettings {
+  id          String   @id @default("default")
+  /// Companies whose on-roll plant staff are in Kaushal (RDC plants only).
+  companies   Json
+  /// Automatic enrolment, reminders and Monday e-mails. Off until the member lists have been checked.
+  automationOn Boolean @default(false)
+  updatedById String?
+  updatedAt   DateTime @updatedAt
 }

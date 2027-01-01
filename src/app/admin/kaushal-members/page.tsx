@@ -1,0 +1,147 @@
+import { Users } from "lucide-react";
+import { UserRole } from "@prisma/client";
+import { clearKaushalOverride, saveKaushalCompanies, setKaushalMembership, uploadKaushalStatus } from "@/actions/kaushal-scheme";
+import { ActionForm } from "@/components/action-form";
+import { AdminHero } from "@/components/admin-ui";
+import { CollapsibleCard } from "@/components/collapsible-card";
+import { withBase } from "@/lib/base-path";
+import { formatIstDate } from "@/lib/ist";
+import { CATEGORY_NAME, FUNCTIONS, FUNCTION_NAME, type Category, type Colour } from "@/lib/kaushal-scheme";
+import { kaushalRoster, loadKaushalCompanies, plantIndex } from "@/lib/kaushal-standing";
+import { hasRole, requireRole } from "@/lib/session";
+
+const SHOWN = 300;
+const CATEGORIES: Category[] = ["STAFF", "STAFF_TP", "CUB", "COLT", "COLT_TP", "ADDED"];
+
+function Chip({ colour, title }: { colour: Colour; title: string }) {
+  return <span className={`k-chip k-${colour.toLowerCase()}`} title={title}>{colour[0]}</span>;
+}
+
+/**
+ * Everyone in Kaushal, worked out from the employee master; their colours, score and target; and the people the
+ * rules leave out that a Super Admin may want to check. Adding or removing someone (with a reason) is the only
+ * thing typed in by hand.
+ */
+export default async function KaushalMembersPage({ searchParams }: { searchParams: Promise<{ q?: string; category?: string; plant?: string; target?: string }> }) {
+  const user = await requireRole(UserRole.ADMIN);
+  const superAdmin = hasRole(user, "SUPER_ADMIN");
+  const params = await searchParams;
+  const [{ members, outsiders }, companies] = await Promise.all([kaushalRoster(), loadKaushalCompanies()]);
+  const { overall } = plantIndex(members);
+  const q = (params.q ?? "").trim().toLowerCase();
+  const plants = [...new Set(members.map((member) => member.location ?? "Unknown"))].sort();
+  const shown = members.filter((member) =>
+    (!q || `${member.name} ${member.code} ${member.designation} ${member.role ?? ""}`.toLowerCase().includes(q))
+    && (!params.category || member.category === params.category)
+    && (!params.plant || (member.location ?? "Unknown") === params.plant)
+    && (!params.target || (params.target === "met" ? member.target.met : !member.target.met)));
+  const count = (category: Category) => members.filter((member) => member.category === category).length;
+  const filtered = Boolean(q || params.category || params.plant || params.target);
+
+  return <main className="container wide">
+    <AdminHero icon={Users} title="Kaushal members" subtitle="Who is in Kaushal, their colour in each function, Kaushal score and target. Worked out from the employee master." />
+
+    <section className="score-strip">
+      <div className="score-box"><span>In Kaushal</span><strong>{members.length}</strong></div>
+      <div className="score-box"><span>Kaushal index</span><strong>{overall ?? "-"}</strong></div>
+      <div className="score-box"><span>Cubs / Colts</span><strong>{count("CUB")} / {count("COLT") + count("COLT_TP")}</strong></div>
+      <div className="score-box"><span>Target met</span><strong>{members.filter((member) => member.target.met).length}</strong></div>
+    </section>
+
+    <section className="card">
+      <form className="form-row k-filters" method="get">
+        <input type="search" name="q" defaultValue={params.q ?? ""} placeholder="Name, code, role" aria-label="Search members" />
+        <select name="category" defaultValue={params.category ?? ""} aria-label="Category">
+          <option value="">All categories</option>
+          {CATEGORIES.map((category) => <option key={category} value={category}>{CATEGORY_NAME[category]} ({count(category)})</option>)}
+        </select>
+        <select name="plant" defaultValue={params.plant ?? ""} aria-label="Plant">
+          <option value="">All plants</option>
+          {plants.map((plant) => <option key={plant} value={plant}>{plant}</option>)}
+        </select>
+        <select name="target" defaultValue={params.target ?? ""} aria-label="Target">
+          <option value="">Target met or not</option>
+          <option value="met">Target met</option>
+          <option value="open">Target not met</option>
+        </select>
+        <div className="k-filter-buttons">
+          <button type="submit">Show</button>
+          {filtered && <a className="button secondary" href={withBase("/admin/kaushal-members")}>Clear</a>}
+          <a className="button secondary" href={withBase("/api/kaushal-scheme/members.xlsx")}>Download Excel</a>
+        </div>
+      </form>
+      <p className="muted">{shown.length} of {members.length} shown{shown.length > SHOWN ? `, the first ${SHOWN} below; narrow the search or download the Excel for all` : ""}. B, M, T = Batching, Materials, Technical. A colour with no test or file yet counts as Red.</p>
+      <div className="table-wrap"><table className="table-compact">
+        <thead><tr><th>Person</th><th>Category</th><th>Plant</th><th>B</th><th>M</th><th>T</th><th>Score</th><th>Target</th><th>First course</th>{superAdmin && <th>Kaushal</th>}</tr></thead>
+        <tbody>
+          {shown.slice(0, SHOWN).map((member) => <tr key={member.employeeId}>
+            <td><strong>{member.name}</strong><br /><span className="muted">{member.code} · {member.role || member.designation}{member.dateOfJoining ? ` · joined ${formatIstDate(member.dateOfJoining)}` : ""}</span></td>
+            <td>{CATEGORY_NAME[member.category]}{member.placement.salesTrainee && <><br /><span className="muted">Sales: Technical only</span></>}{member.category !== "STAFF" && member.category !== "STAFF_TP" && <><br /><span className="muted">{member.placement.why}</span></>}</td>
+            <td>{member.location ?? "-"}{member.plantCode && <><br /><span className="muted">{member.plantCode}</span></>}</td>
+            {FUNCTIONS.map((fn) => {
+              const state = member.functions[fn];
+              const from = state.source === "TEST" ? `test ${state.percent}%` : state.source === "FILE" ? "status file" : "not taken";
+              return <td key={fn}><Chip colour={state.colour} title={`${FUNCTION_NAME[fn]}: ${state.colour.toLowerCase()} (${from})`} /></td>;
+            })}
+            <td><strong>{member.score}</strong></td>
+            <td className={member.target.met ? "result-pass" : undefined}>{member.target.met ? "Met" : member.target.text}{!member.target.met && member.target.due && <><br /><span className="muted">by {formatIstDate(member.target.due)}</span></>}</td>
+            <td>{member.first ? FUNCTION_NAME[member.first] : <span className="muted">All Green</span>}</td>
+            {superAdmin && <td>
+              {member.override?.included
+                ? <form action={clearKaushalOverride}><input type="hidden" name="employeeId" value={member.employeeId} /><span className="muted">Added: {member.override.reason}</span><br /><button className="small secondary">Undo</button></form>
+                : <details className="request-ask"><summary className="button small secondary">Remove</summary>
+                  <ActionForm action={setKaushalMembership} submitLabel="Take out of Kaushal" buttonClassName="small">
+                    <input type="hidden" name="employeeId" value={member.employeeId} /><input type="hidden" name="included" value="out" />
+                    <label>Reason<input name="reason" required minLength={5} maxLength={300} /></label>
+                  </ActionForm>
+                </details>}
+            </td>}
+          </tr>)}
+          {!shown.length && <tr><td colSpan={superAdmin ? 10 : 9}>Nobody matches.</td></tr>}
+        </tbody>
+      </table></div>
+    </section>
+
+    <CollapsibleCard title="Left out: check these" summary={`${outsiders.filter((row) => row.removed).length} removed, ${outsiders.filter((row) => row.joinsOn).length} waiting 30 days, ${outsiders.filter((row) => !row.removed && !row.joinsOn).length} close to the rules`}>
+      <p className="muted">People the rules keep out but who are close (for example an operational role with no plant code), everyone a Super Admin took out, and new joiners who come in 30 days after joining.</p>
+      <div className="table-wrap"><table className="table-compact">
+        <thead><tr><th>Person</th><th>Company</th><th>Plant</th><th>Why not in</th>{superAdmin && <th>Kaushal</th>}</tr></thead>
+        <tbody>
+          {outsiders.map((row) => <tr key={row.employeeId}>
+            <td><strong>{row.name}</strong><br /><span className="muted">{row.code} · {row.role || row.designation} · {row.rollType === "offroll" ? "third party" : "on roll"}</span></td>
+            <td>{row.company}</td>
+            <td>{row.location ?? "-"}{row.plantCode && <><br /><span className="muted">{row.plantCode}</span></>}</td>
+            <td>{row.why}{row.joinsOn && <><br /><span className="muted">Joins Kaushal on {formatIstDate(row.joinsOn)}</span></>}</td>
+            {superAdmin && <td>
+              {row.removed
+                ? <form action={clearKaushalOverride}><input type="hidden" name="employeeId" value={row.employeeId} /><button className="small secondary">Undo</button></form>
+                : <details className="request-ask"><summary className="button small secondary">Add</summary>
+                  <ActionForm action={setKaushalMembership} submitLabel="Add to Kaushal" buttonClassName="small">
+                    <input type="hidden" name="employeeId" value={row.employeeId} /><input type="hidden" name="included" value="in" />
+                    <label>Reason<input name="reason" required minLength={5} maxLength={300} /></label>
+                  </ActionForm>
+                </details>}
+            </td>}
+          </tr>)}
+          {!outsiders.length && <tr><td colSpan={superAdmin ? 5 : 4}>Nobody.</td></tr>}
+        </tbody>
+      </table></div>
+      {superAdmin && <p className="muted">To add anyone else, search for them in the members list above first; if they are not there, they are outside the rules: tell the developer their code.</p>}
+    </CollapsibleCard>
+
+    {superAdmin && <CollapsibleCard title="Starting status file" summary="Employee Code + Batching, Materials, Technical">
+      <p>Upload the current colours: <strong>Employee Code</strong>, then <strong>Batching</strong>, <strong>Materials</strong> and <strong>Technical</strong> as GREEN, YELLOW or RED. Leave a cell blank when the person has not taken it (it counts as Red). A Kaushal test taken after the upload replaces the file&apos;s colour.</p>
+      <p><a className="button secondary" href={withBase("/api/kaushal-scheme/template.xlsx")}>Download the template (every member)</a></p>
+      <ActionForm action={uploadKaushalStatus} submitLabel="Upload status file">
+        <input type="file" name="file" accept=".xlsx,.csv" required aria-label="Status file" />
+      </ActionForm>
+    </CollapsibleCard>}
+
+    {superAdmin && <CollapsibleCard title="Companies in Kaushal" summary={companies.chosen.join(", ") || "none"}>
+      <p className="muted">Kaushal is for RDC plants only. On-roll plant staff of the ticked companies are in; third-party Batching Plant Operators and trainees are in wherever they work.</p>
+      <ActionForm action={saveKaushalCompanies} submitLabel="Save companies">
+        {companies.all.map((name) => <label className="checkbox" key={name}><input type="checkbox" name="company" value={name} defaultChecked={companies.chosen.includes(name)} />{name}</label>)}
+      </ActionForm>
+    </CollapsibleCard>}
+  </main>;
+}

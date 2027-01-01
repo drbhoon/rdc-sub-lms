@@ -1000,3 +1000,9 @@ table[data-xl] th[data-sort="desc"]::after { content:"\25BC"; color:#1d4ed8; }
 @keyframes congrats-in { from { transform:scale(.92); opacity:0; } to { transform:none; opacity:1; } }
 @media (prefers-reduced-motion:reduce) { .congrats { animation:none; } }
 @media (max-width:640px) { .podium-block { height:70px; font-size:1.5rem; } .podium-step.place-1 .podium-block { height:100px; } .podium-step.place-2 .podium-block { height:80px; } .podium-step.place-3 .podium-block { height:60px; } .medal-row { grid-template-columns:repeat(4,minmax(0,1fr)); } .board-table .board-wide { display:none; } }
+
+/* Kaushal colours. */
+.k-chip { display:inline-grid; place-items:center; width:26px; height:26px; border-radius:6px; font-weight:800; font-size:.8rem; color:white; }
+.k-green { background:#2e9e4f; } .k-yellow { background:#f2c12e; color:#3b2f00; } .k-red { background:#d64545; }
+.k-filters { align-items:end; margin-bottom:.6rem; }
+.k-filter-buttons { grid-column:1/-1; display:flex; gap:.5rem; flex-wrap:wrap; }

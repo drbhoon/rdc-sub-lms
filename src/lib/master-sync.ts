@@ -1,7 +1,7 @@
 import { EmployeeStatus, UserRole } from "@prisma/client";
 import { db } from "@/lib/db";
 import { groupDuplicateCompanies, normaliseCompany, pickSurvivingCompany } from "@/lib/company-merge";
-import { fetchMasterEmployees, masterConfigured, type MasterSource } from "@/lib/master";
+import { fetchMasterEmployees, masterConfigured, masterJoiningDate, type MasterSource } from "@/lib/master";
 import { archiveEmployees, REASON_LEFT, retireDuplicateEmployees } from "@/lib/employee-lifecycle";
 
 /**
@@ -203,6 +203,11 @@ export async function syncEmployeesFromMaster(sources: MasterSource[] = []): Pro
           const location = text(person.location);
           const manager = text(person.manager_name);
           const mobile = text(person.contact_number);
+          // For Kaushal: date of joining, plant code, role, and on roll or third party.
+          const joined = masterJoiningDate(person);
+          const plantCode = text(person.plant_code);
+          const role = text(person.role);
+          const rollType = person.source === "onroll" || person.source === "offroll" ? person.source : "";
 
           // Everything the master holds replaces what is here. A blank in the
           // master leaves the existing value alone (it is "not given", not
@@ -218,6 +223,12 @@ export async function syncEmployeesFromMaster(sources: MasterSource[] = []): Pro
             ...(location ? { locationPlant: location } : {}),
             ...(manager ? { managerName: manager } : {}),
             ...(mobile ? { mobileNumber: mobile } : {}),
+            ...(joined ? { dateOfJoining: joined } : {}),
+            // On roll, ZingHR sends a plant code for everyone at a plant, so a blank one means they are no longer at a
+            // plant (moved to an office): cleared, unlike the other fields. Third party never has one.
+            ...(rollType === "onroll" && "plant_code" in person ? { plantCode: plantCode || null } : plantCode ? { plantCode } : {}),
+            ...(role ? { masterRole: role } : {}),
+            ...(rollType ? { rollType } : {}),
             // Joined in by the portal, so this costs no extra call per person.
             ...(person.person_id ? { personId: person.person_id } : {}),
           };
@@ -239,6 +250,10 @@ export async function syncEmployeesFromMaster(sources: MasterSource[] = []): Pro
               locationPlant: location || null,
               managerName: manager || null,
               mobileNumber: mobile || null,
+              dateOfJoining: joined,
+              plantCode: plantCode || null,
+              masterRole: role || null,
+              rollType: rollType || null,
               personId: person.person_id,
               status: EmployeeStatus.ACTIVE,
               source: "MASTER",

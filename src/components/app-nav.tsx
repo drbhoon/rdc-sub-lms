@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  Award, BarChart3, BellRing, Medal, Trophy, Sparkles, BookOpen, ChevronsLeft, CalendarClock, Camera, ClipboardCheck, ClipboardList, ChevronsRight, Eye, Clapperboard, FileQuestion, Film, GraduationCap, History, Inbox, LayoutDashboard, MailPlus, MoreHorizontal, Presentation, ScanFace, Upload, Users, X, type LucideIcon,
+  Award, BarChart3, Factory, BellRing, Medal, Trophy, Sparkles, BookOpen, ChevronsLeft, CalendarClock, Camera, ClipboardCheck, ClipboardList, ChevronsRight, Eye, Clapperboard, FileQuestion, Film, GraduationCap, History, Inbox, LayoutDashboard, MailPlus, MoreHorizontal, Presentation, ScanFace, Upload, Users, X, type LucideIcon,
 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
@@ -21,6 +21,8 @@ const ICONS: Record<string, LucideIcon> = {
   "/admin/courses": BookOpen,
   "/admin/reminders": BellRing,
   "/admin/enrolment-requests": Inbox,
+  "/admin/kaushal-members": Users,
+  "/admin/kaushal-index": Factory,
   "/admin/kaushal": Award,
   "/admin/kaushal-sittings": CalendarClock,
   "/admin/kaushal-questions": FileQuestion,

@@ -38,6 +38,46 @@ export interface MasterEmployee {
    */
   is_active?: boolean;
   date_of_leaving?: string | null;
+  /** Date of joining: `doj` is the parsed date column, `date_of_joining` the text as ZingHR/Truein sent it. */
+  doj?: string | null;
+  date_of_joining?: string | null;
+  /** ZingHR PlantCode (on roll only). */
+  plant_code?: string | null;
+  /** ZingHR Role / Truein staff function. */
+  role?: string | null;
+}
+
+const MONTHS: Record<string, number> = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+
+/**
+ * A person's date of joining as a plain date (midnight UTC), or null. Prefers the master's parsed `doj`; a date
+ * that went through JSON may carry a time either side of midnight depending on the server's time zone, so the
+ * nearest calendar day is taken. Falls back to the text: 24-Aug-26, 16-10-2024, 2024-10-16.
+ */
+export function masterJoiningDate(person: Pick<MasterEmployee, "doj" | "date_of_joining">): Date | null {
+  const day = (year: number, month: number, date: number) => {
+    if (year < 100) year += 2000;
+    const value = new Date(Date.UTC(year, month - 1, date));
+    return value.getUTCFullYear() === year && value.getUTCMonth() === month - 1 && value.getUTCDate() === date && year > 1950 && year < 2100 ? value : null;
+  };
+  const iso = String(person.doj ?? "").trim();
+  if (iso) {
+    const plain = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+    if (plain) return day(Number(plain[1]), Number(plain[2]), Number(plain[3]));
+    const parsed = new Date(iso);
+    if (!Number.isNaN(parsed.getTime())) {
+      const shifted = new Date(parsed.getTime() + 12 * 60 * 60 * 1000);
+      return day(shifted.getUTCFullYear(), shifted.getUTCMonth() + 1, shifted.getUTCDate());
+    }
+  }
+  const text = String(person.date_of_joining ?? "").trim();
+  let match = /^(\d{1,2})[-/ ]([A-Za-z]{3})[A-Za-z]*[-/ ](\d{2,4})$/.exec(text);
+  if (match && MONTHS[match[2].toLowerCase()]) return day(Number(match[3]), MONTHS[match[2].toLowerCase()], Number(match[1]));
+  match = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})$/.exec(text);
+  if (match) return day(Number(match[3]), Number(match[2]), Number(match[1]));
+  match = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(text);
+  if (match) return day(Number(match[1]), Number(match[2]), Number(match[3]));
+  return null;
 }
 
 export function masterConfigured(): boolean {
