@@ -222,13 +222,31 @@ export function badgeByKey(key: string): EarnedBadge | null {
   return badgeAt(family, tier - 1);
 }
 
-/** Ranks with ties sharing a place (1, 1, 3), highest value first; ties then go by name. */
+/**
+ * Places with ties sharing one (1, 2, 2, 3), highest value first; ties then go by name. The next score after a tie is
+ * the next place, not a skipped one, so the podium's 1st, 2nd and 3rd are the same places as in the table
+ * (Dr Bhoon, 2027-01-01: the podium must never show "2" twice).
+ */
 export function rankRows<T extends { name: string }>(rows: T[], value: (row: T) => number): (T & { rank: number; value: number })[] {
   const sorted = rows.map((row) => ({ ...row, value: value(row) }))
     .sort((a, b) => b.value - a.value || a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
   let rank = 0;
   return sorted.map((row, index) => {
-    if (index === 0 || row.value !== sorted[index - 1].value) rank = index + 1;
+    if (index === 0 || row.value !== sorted[index - 1].value) rank += 1;
     return { ...row, rank };
   });
+}
+
+export type PodiumPlace<T> = { rank: number; value: number; first: T; others: number };
+
+/** The top three places for the podium: one block per place, with how many more people share it. */
+export function podiumPlaces<T extends { rank: number; value: number }>(ranked: T[]): PodiumPlace<T>[] {
+  const places: PodiumPlace<T>[] = [];
+  for (const row of ranked) {
+    if (row.rank > 3) break;
+    const place = places.find((item) => item.rank === row.rank);
+    if (place) place.others += 1;
+    else places.push({ rank: row.rank, value: row.value, first: row, others: 0 });
+  }
+  return places;
 }

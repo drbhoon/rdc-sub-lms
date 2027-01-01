@@ -131,22 +131,30 @@ export async function myAchievements(employeeId: string, options: { checkCertifi
 
 // ---------- leaderboard ----------
 
-export type BoardRow = Standing & { employeeId: string; name: string; code: string; company: string; location: string | null };
+export type BoardRow = Standing & { employeeId: string; name: string; code: string; designation: string; company: string; location: string | null };
+
+/**
+ * Only people who came from the Employee Master are on the board (Dr Bhoon, 2027-01-01). Accounts made by a roster
+ * upload (interns, trainees, outsiders) often have no real name, only one made from their e-mail, so they keep their
+ * points on their own page but are left off the board.
+ */
+const ON_BOARD = { status: "ACTIVE", archivedAt: null, source: "MASTER" } as const;
+const BOARD_PERSON = { id: true, name: true, employeeCode: true, designation: true, locationPlant: true, company: { select: { name: true } } } as const;
 
 let cached: { at: number; rows: BoardRow[]; configKey: string } | null = null;
 const CACHE_MS = 5 * 60 * 1000;
 
-/** Every active employee with something to show, with their standing. Kept for five minutes. */
+/** Every active master employee with something to show, with their standing. Kept for five minutes. */
 export async function boardRows(config: GamificationConfig): Promise<BoardRow[]> {
   const configKey = JSON.stringify(config);
   if (cached && cached.configKey === configKey && Date.now() - cached.at < CACHE_MS) return cached.rows;
   const counts = await learnerCounts();
   const people = await db.employee.findMany({
-    where: { id: { in: [...counts.keys()] }, status: "ACTIVE", archivedAt: null },
-    select: { id: true, name: true, employeeCode: true, locationPlant: true, company: { select: { name: true } } },
+    where: { id: { in: [...counts.keys()] }, ...ON_BOARD },
+    select: BOARD_PERSON,
   });
   const rows = people.map((person) => ({
-    employeeId: person.id, name: person.name, code: person.employeeCode, company: person.company.name, location: person.locationPlant,
+    employeeId: person.id, name: person.name, code: person.employeeCode, designation: person.designation, company: person.company.name, location: person.locationPlant,
     ...standingFor(counts.get(person.id)!, config),
   })).filter((row) => row.points > 0 || row.badges > 0 || row.courses > 0);
   cached = { at: Date.now(), rows, configKey };
@@ -164,11 +172,12 @@ export async function boardRowsWithMe(config: GamificationConfig, employeeId: st
   const others = rows.filter((row) => row.employeeId !== employeeId);
   const existing = rows.find((row) => row.employeeId === employeeId);
   const person = existing ?? await db.employee.findFirst({
-    where: { id: employeeId, status: "ACTIVE", archivedAt: null },
-    select: { id: true, name: true, employeeCode: true, locationPlant: true, company: { select: { name: true } } },
-  }).then((found) => found && { employeeId: found.id, name: found.name, code: found.employeeCode, company: found.company.name, location: found.locationPlant });
+    where: { id: employeeId, ...ON_BOARD },
+    select: BOARD_PERSON,
+  }).then((found) => found && { employeeId: found.id, name: found.name, code: found.employeeCode, designation: found.designation, company: found.company.name, location: found.locationPlant });
+  // Not a master employee: not on the board, and the board is shown as it is.
   if (!person) return rows;
-  return [...others, { employeeId: person.employeeId, name: person.name, code: person.code, company: person.company, location: person.location, ...mine }];
+  return [...others, { employeeId: person.employeeId, name: person.name, code: person.code, designation: person.designation, company: person.company, location: person.location, ...mine }];
 }
 
 const RANK_VALUE: Record<RankKey, (row: BoardRow) => number> = {

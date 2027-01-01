@@ -980,11 +980,16 @@ table[data-xl] th[data-sort="desc"]::after { content:"\25BC"; color:#1d4ed8; }
 .podium-step { flex:1 1 0; min-width:0; display:grid; justify-items:center; gap:.2rem; text-align:center; }
 .podium-name { color:var(--navy); font-size:.95rem; overflow-wrap:anywhere; }
 .podium-value { color:var(--muted); font-size:.82rem; }
+.podium-others { color:var(--navy); font-size:.78rem; font-weight:600; background:#eef1f5; border-radius:999px; padding:.05rem .55rem; }
 .podium-block { width:100%; display:grid; place-items:center; border-radius:10px 10px 0 0; font-size:2rem; font-weight:800; color:#5b4a12; background:linear-gradient(#f7e7a1,#e8cf6a); height:90px; }
 .podium-step.place-1 .podium-block { height:130px; background:linear-gradient(#ffe27a,#f0b90b); }
 .podium-step.place-2 .podium-block { height:100px; background:linear-gradient(#eef1f5,#c3ccd8); color:#3c4656; }
 .podium-step.place-3 .podium-block { height:80px; background:linear-gradient(#f6d2b4,#d99a66); color:#5a3314; }
 .board-table tr.board-me td { background:#eef5ff; }
+.board-sub { display:block; color:var(--muted); font-size:.78rem; font-weight:400; margin-top:.1rem; }
+.board-table .board-num { text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.board-table .board-sort { font-weight:800; color:var(--navy); background:#fff8e1; }
+.board-table tr.board-me td.board-sort { background:#fdf0c2; }
 .rank-gem { display:inline-grid; place-items:center; min-width:28px; height:28px; padding:0 6px; border-radius:8px; font-weight:700; font-size:.85rem; background:#eef1f5; color:var(--navy); }
 .rank-gem.rank-1 { background:#f0b90b; color:#3b2f00; } .rank-gem.rank-2 { background:#c3ccd8; } .rank-gem.rank-3 { background:#d99a66; color:#3a1f08; }
 .setting-row { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; margin:.35rem 0; }

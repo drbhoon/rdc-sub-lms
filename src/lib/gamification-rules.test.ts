@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_CONFIG, EMPTY_COUNTS, badgeByKey, badgeProgress, levelFor, normaliseConfig, pointLines, rankRows, standingFor } from "./gamification-rules";
+import { DEFAULT_CONFIG, EMPTY_COUNTS, badgeByKey, badgeProgress, levelFor, normaliseConfig, podiumPlaces, pointLines, rankRows, standingFor } from "./gamification-rules";
 
 const counts = (over: Partial<typeof EMPTY_COUNTS>) => ({ ...EMPTY_COUNTS, ...over });
 
@@ -36,9 +36,23 @@ describe("gamification rules", () => {
     expect(normaliseConfig({ levels: { points: { on: true, every: 0 } } }).levels.points.every).toBe(1);
   });
 
-  it("shares a place on a tie", () => {
+  it("shares a place on a tie and the next score is the next place", () => {
     const rows = rankRows([{ name: "B", v: 5 }, { name: "A", v: 5 }, { name: "C", v: 2 }], (row) => row.v);
-    expect(rows.map((row) => [row.name, row.rank])).toEqual([["A", 1], ["B", 1], ["C", 3]]);
+    expect(rows.map((row) => [row.name, row.rank])).toEqual([["A", 1], ["B", 1], ["C", 2]]);
+  });
+
+  it("gives the podium one block per place, never the same place twice", () => {
+    const ranked = rankRows([
+      { name: "Puja", v: 2831 },
+      ...Array.from({ length: 40 }, (_, i) => ({ name: `Tied ${String(i).padStart(2, "0")}`, v: 1210 })),
+      { name: "Ravi", v: 900 }, { name: "Sita", v: 900 }, { name: "Later", v: 50 },
+    ], (row) => row.v);
+    const places = podiumPlaces(ranked);
+    expect(places.map((place) => [place.rank, place.first.name, place.value, place.others])).toEqual([
+      [1, "Puja", 2831, 0], [2, "Tied 00", 1210, 39], [3, "Ravi", 900, 1],
+    ]);
+    expect(podiumPlaces(rankRows([{ name: "Only", v: 3 }], (row) => row.v))).toHaveLength(1);
+    expect(podiumPlaces([])).toEqual([]);
   });
 
   it("names a badge from its key", () => {
