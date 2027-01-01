@@ -948,3 +948,55 @@ table[data-xl] th[data-sort="desc"]::after { content:"\25BC"; color:#1d4ed8; }
 @media (max-width:640px) { .request-row { flex-wrap:wrap; } .request-ask { flex-basis:100%; max-width:none; } }
 .decline-row { display:flex; flex-wrap:wrap; gap:.35rem; align-items:center; margin:0; }
 .decline-row input[name="note"] { flex:1 1 160px; min-width:0; }
+
+/* Points, badges, levels and leaderboard (Deeksha gamification). */
+.score-strip { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:.75rem; margin-bottom:1rem; }
+.score-box { display:grid; gap:.15rem; padding:.9rem 1rem; border-radius:12px; background:white; border:1px solid #dfe5ee; border-top:4px solid var(--blue); }
+.score-box:nth-child(2) { border-top-color:#d9480f; } .score-box:nth-child(3) { border-top-color:#7048e8; } .score-box:nth-child(4) { border-top-color:#b08900; }
+.score-box span { font-size:.8rem; color:var(--muted); font-weight:600; text-transform:uppercase; letter-spacing:.03em; }
+.score-box strong { font-size:1.8rem; color:var(--navy); line-height:1.1; }
+.score-box a { font-size:.85rem; display:inline-flex; align-items:center; gap:.25rem; }
+.badge-family { padding:.75rem 0; border-top:1px solid #e6ebf2; }
+.badge-family:first-of-type { border-top:0; }
+.badge-family h3 { margin:0 0 .5rem; font-size:1rem; }
+.badge-family h3 .muted { font-weight:500; font-size:.85rem; }
+.medal-row { display:grid; grid-template-columns:repeat(8,minmax(0,1fr)); gap:.75rem .4rem; }
+.medal-row { max-width:760px; }
+.medal { margin:0; display:grid; justify-items:center; align-content:start; gap:.3rem; min-width:0; text-align:center; }
+.medal-face { position:relative; display:grid; place-items:center; color:white; box-shadow:0 2px 6px rgba(18,35,63,.18); }
+.medal-face.round { border-radius:50%; }
+.medal-face.shield { border-radius:10px 10px 50% 50% / 10px 10px 38% 38%; }
+.medal-tier { position:absolute; right:-4px; bottom:-4px; min-width:20px; height:20px; padding:0 4px; border-radius:10px; background:var(--navy); color:white; font-size:.7rem; font-weight:700; display:grid; place-items:center; border:2px solid white; }
+.medal figcaption { display:grid; font-size:.72rem; line-height:1.2; }
+.medal figcaption strong { color:var(--navy); font-weight:600; }
+.medal figcaption span { color:var(--muted); }
+.medal.locked .medal-face { color:#8a96a8; box-shadow:none; }
+.medal.locked .medal-tier { background:#8a96a8; }
+.medal.locked figcaption strong { color:var(--muted); font-weight:500; }
+.board-head { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.5rem 1rem; margin-bottom:.75rem; }
+.rank-by { display:inline-flex; align-items:center; gap:.5rem; font-weight:600; }
+.rank-by select { width:auto; min-width:12rem; }
+.podium { list-style:none; margin:.5rem auto 1.25rem; padding:0; display:flex; justify-content:center; align-items:flex-end; gap:.6rem; max-width:560px; }
+.podium-step { flex:1 1 0; min-width:0; display:grid; justify-items:center; gap:.2rem; text-align:center; }
+.podium-name { color:var(--navy); font-size:.95rem; overflow-wrap:anywhere; }
+.podium-value { color:var(--muted); font-size:.82rem; }
+.podium-block { width:100%; display:grid; place-items:center; border-radius:10px 10px 0 0; font-size:2rem; font-weight:800; color:#5b4a12; background:linear-gradient(#f7e7a1,#e8cf6a); height:90px; }
+.podium-step.place-1 .podium-block { height:130px; background:linear-gradient(#ffe27a,#f0b90b); }
+.podium-step.place-2 .podium-block { height:100px; background:linear-gradient(#eef1f5,#c3ccd8); color:#3c4656; }
+.podium-step.place-3 .podium-block { height:80px; background:linear-gradient(#f6d2b4,#d99a66); color:#5a3314; }
+.board-table tr.board-me td { background:#eef5ff; }
+.rank-gem { display:inline-grid; place-items:center; min-width:28px; height:28px; padding:0 6px; border-radius:8px; font-weight:700; font-size:.85rem; background:#eef1f5; color:var(--navy); }
+.rank-gem.rank-1 { background:#f0b90b; color:#3b2f00; } .rank-gem.rank-2 { background:#c3ccd8; } .rank-gem.rank-3 { background:#d99a66; color:#3a1f08; }
+.setting-row { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; margin:.35rem 0; }
+.setting-row .checkbox { margin:0; flex:0 1 21rem; }
+.setting-row input[type=number] { width:7rem; }
+.congrats-backdrop { position:fixed; inset:0; z-index:100; background:rgba(18,35,63,.45); display:grid; place-items:center; padding:1rem; }
+.congrats { background:white; border-radius:16px; padding:1.5rem 1.5rem 1.25rem; max-width:420px; width:100%; text-align:center; box-shadow:0 18px 50px rgba(18,35,63,.3); color:var(--navy); animation:congrats-in .25s ease-out; }
+.congrats svg { color:#f08c00; }
+.congrats h2 { margin:.4rem 0 .6rem; }
+.congrats ul { list-style:none; padding:0; margin:0 0 1rem; display:grid; gap:.4rem; text-align:left; }
+.congrats li { background:#f5f8fc; border-radius:8px; padding:.5rem .7rem; }
+.congrats-actions { display:flex; justify-content:center; gap:.6rem; flex-wrap:wrap; }
+@keyframes congrats-in { from { transform:scale(.92); opacity:0; } to { transform:none; opacity:1; } }
+@media (prefers-reduced-motion:reduce) { .congrats { animation:none; } }
+@media (max-width:640px) { .podium-block { height:70px; font-size:1.5rem; } .podium-step.place-1 .podium-block { height:100px; } .podium-step.place-2 .podium-block { height:80px; } .podium-step.place-3 .podium-block { height:60px; } .medal-row { grid-template-columns:repeat(4,minmax(0,1fr)); } .board-table .board-wide { display:none; } }

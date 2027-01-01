@@ -84,6 +84,7 @@ const LABELS: Record<string, string> = {
   TEACHER_ASSESSMENT_REMINDERS_SENT: "Sent reminders to teachers for the Teacher assessment",
   TEACHER_ASSESSMENT_LEARNER_REMINDER_SENT: "Reminded a learner's teacher about the Teacher assessment",
   ENROLMENT_REQUESTED: "Asked to be enrolled on a course",
+  GAMIFICATION_SETTINGS_SAVED: "Changed the points, badges and levels settings",
   ENROLMENT_REQUESTS_APPROVED: "Approved enrolment requests",
   ENROLMENT_REQUEST_DECLINED: "Declined an enrolment request",
   TEACHER_ADDED_AS_TESTER: "Added a teacher to test a course",

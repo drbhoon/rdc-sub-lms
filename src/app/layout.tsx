@@ -10,6 +10,8 @@ import { withBase } from "@/lib/base-path";
 import { stoppedAndWaiting } from "@/lib/assessment-attempts";
 import { proctorConfigured } from "@/lib/proctor";
 import { ViewOnlyGuard } from "@/components/view-only-guard";
+import { Suspense } from "react";
+import { AchievementWatch } from "@/components/achievement-watch";
 
 // Bundled with the app rather than fetched from Google at build or run time.
 const inter = localFont({ src: "./fonts/inter-latin-wght-normal.woff2", variable: "--font-inter", display: "swap", weight: "100 900" });
@@ -42,7 +44,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
     const waiting = await db.enrollmentRequest.count({ where: { status: "PENDING" } });
     navItems.push({ href: "/admin/enrolment-requests", label: waiting ? `Enrolment requests (${waiting})` : "Enrolment requests" });
     // Who did what in the last seven days: the Super Admin's own check on the other administrators.
-    if (hasRole(user, "SUPER_ADMIN")) navItems.push({ href: "/admin/activity", label: "Activity history" });
+    if (hasRole(user, "SUPER_ADMIN")) navItems.push({ href: "/admin/activity", label: "Activity history" }, { href: "/admin/gamification", label: "Points and badges" });
     navItems.push(
       { href: "/admin/kaushal", label: "Kaushal results", groupStart: true },
       { href: "/admin/kaushal-sittings", label: "Kaushal sittings" },
@@ -62,7 +64,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   if (user && hasRole(user, "TEACHER")) navItems.push({ href: "/teacher/courses", label: "Teacher" });
   if (user && hasRole(user, "LEARNER")) {
     navItems.push({ href: "/learn/courses", label: "My courses" });
-    if (user.employeeId) navItems.push({ href: "/learn/request", label: "Request a course" });
+    if (user.employeeId) navItems.push({ href: "/learn/request", label: "Request a course" }, { href: "/learn/achievements", label: "My points and badges" }, { href: "/learn/leaderboard", label: "Leaderboard" });
   }
   // The face proctored tests compare against; the page also leads a manager to the photos they approve.
   if (user?.employee && proctorConfigured()) navItems.push({ href: "/learn/test-photo", label: "Test photo" });
@@ -92,6 +94,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
         <a className="button" href={stopUrl}>Stop viewing</a>
       </div>}
       {children}
+      {user?.employeeId && !photoFirst && <Suspense fallback={null}><AchievementWatch employeeId={user.employeeId} viewingAs={Boolean(user.viewingAs)} /></Suspense>}
     </div>
   </div></body></html>;
 }

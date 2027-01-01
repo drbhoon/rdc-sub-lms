@@ -179,6 +179,9 @@ model Employee {
   emailLogs          CourseEmailLog[]
   questions          CourseQuestion[]
   teacherEvaluations TeacherEvaluation[]
+  activeDays         LearnerActiveDay[]
+  certificateAwards  CertificateAward[]
+  achievementSeen    AchievementSeen?
   createdAt          DateTime              @default(now())
   updatedAt          DateTime              @updatedAt
 
@@ -1305,4 +1308,46 @@ model KaushalSitting {
 
   @@index([enrollmentId])
   @@index([supervisorId, closesAt])
+}
+
+/// Points, badges, levels and leaderboard settings (lib/gamification-rules.ts). One row, id "default"; a missing
+/// row means the old Deeksha values.
+model GamificationSettings {
+  id          String   @id @default("default")
+  config      Json
+  updatedById String?
+  updatedAt   DateTime @updatedAt
+}
+
+/// A day on which the person opened Deeksha-II: what the Activity badges and the optional daily points count.
+/// Recorded from the day gamification went live; there is no older record of sign-ins.
+model LearnerActiveDay {
+  employeeId String
+  day        DateTime @db.Date
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@id([employeeId, day])
+}
+
+/// Certificates for points and badges. Checking one is expensive (every course condition), so the answer is kept:
+/// earned = true once the certificate was ready, and stays earned. A completed course not yet earned is checked again later.
+model CertificateAward {
+  enrollmentId String   @id
+  employeeId   String
+  courseId     String
+  earned       Boolean  @default(false)
+  checkedAt    DateTime @default(now())
+  employee     Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId, earned])
+}
+
+/// What the person was last congratulated for, so a new point total, badge or level shows "Congratulations!" once.
+model AchievementSeen {
+  employeeId String   @id
+  points     Int      @default(0)
+  level      Int      @default(1)
+  badgeKeys  Json
+  updatedAt  DateTime @updatedAt
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
 }
