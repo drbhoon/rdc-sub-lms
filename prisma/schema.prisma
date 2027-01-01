@@ -179,7 +179,7 @@ model Employee {
   assessmentAttempts AssessmentAttempt[]
   kaushalAttempts    KaushalAttempt[]
   /// Kaushal tests this person is the supervising manager of.
-  supervisedSittings KaushalSitting[]     @relation("KaushalSupervisor")
+  supervisedSittings KaushalSitting[]      @relation("KaushalSupervisor")
   feedbackResponses  FeedbackResponse[]
   aiInteractions     CourseAiInteraction[]
   emailLogs          CourseEmailLog[]
@@ -190,6 +190,7 @@ model Employee {
   achievementSeen    AchievementSeen?
   kaushalBaselines   KaushalBaseline[]
   kaushalOverride    KaushalOverride?
+  kaushalMails       KaushalMailLog[]
   createdAt          DateTime              @default(now())
   updatedAt          DateTime              @updatedAt
 
@@ -199,22 +200,22 @@ model Employee {
 }
 
 model User {
-  id                String              @id @default(cuid())
-  email             String              @unique
-  employeeId        String?             @unique
-  employee          Employee?           @relation(fields: [employeeId], references: [id])
-  roles             UserRoleGrant[]
-  sessions          Session[]
-  otpChallenges     OtpChallenge[]
-  coursesTaught     CourseTeacher[]
-  classrooms        Classroom[]
-  answeredQuestions CourseQuestion[]
-  evaluationsGiven  TeacherEvaluation[]
-  auditLogs         AuditLog[]
+  id                        String              @id @default(cuid())
+  email                     String              @unique
+  employeeId                String?             @unique
+  employee                  Employee?           @relation(fields: [employeeId], references: [id])
+  roles                     UserRoleGrant[]
+  sessions                  Session[]
+  otpChallenges             OtpChallenge[]
+  coursesTaught             CourseTeacher[]
+  classrooms                Classroom[]
+  answeredQuestions         CourseQuestion[]
+  evaluationsGiven          TeacherEvaluation[]
+  auditLogs                 AuditLog[]
   enrollmentRequestsDecided EnrollmentRequest[]
-  photo             UserPhoto?
-  createdAt         DateTime            @default(now())
-  updatedAt         DateTime            @updatedAt
+  photo                     UserPhoto?
+  createdAt                 DateTime            @default(now())
+  updatedAt                 DateTime            @updatedAt
 }
 
 /// The one photo each signed-in person must give the first time they use LMS.
@@ -464,7 +465,8 @@ model Enrollment {
   iltAttendance          IltAttendance[]
   kaushalAttempts        KaushalAttempt[]
 
-  kaushalSittings   KaushalSitting[]
+  kaushalSittings KaushalSitting[]
+
   @@unique([employeeId, courseId])
   @@index([courseId, status])
 }
@@ -1136,42 +1138,46 @@ model KaushalSetBQuestion {
 /// One person's sitting of a Kaushal certification: Set A, then (if they qualify) Set B, scored by AI.
 /// Results brought over from the EVAL app have no employee or course, only the name and join code.
 model KaushalAttempt {
-  id               String               @id @default(cuid())
-  type             String
-  employeeId       String?
-  courseId         String?
-  enrollmentId     String?
-  attemptNumber    Int                  @default(1)
-  status           KaushalAttemptStatus @default(SET_A)
+  id                String               @id @default(cuid())
+  type              String
+  employeeId        String?
+  courseId          String?
+  enrollmentId      String?
+  attemptNumber     Int                  @default(1)
+  status            KaushalAttemptStatus @default(SET_A)
   /// Who, as they were at the time: the report must not change when the master record does.
-  candidateName    String
-  employeeCode     String?
-  qualification    String?
+  candidateName     String
+  employeeCode      String?
+  qualification     String?
   /// The join code the EVAL app gave this result. Set only on results brought over from there.
-  legacyCode       String?              @unique
-  startedAt        DateTime             @default(now())
+  legacyCode        String?              @unique
+  startedAt         DateTime             @default(now())
   /// Set A: the questions dealt (with the right answers, never sent to the browser), the answers picked so far, and the marking.
-  setAQuestions    Json?
-  setADraft        Json?
-  setADraftSavedAt DateTime?
-  setAResult       Json?
-  setASubmittedAt  DateTime?
+  setAQuestions     Json?
+  setADraft         Json?
+  setADraftSavedAt  DateTime?
+  setAResult        Json?
+  setASubmittedAt   DateTime?
   /// Set B: the questions dealt, the clock's start, the answers picked up so far, and the answers handed in.
-  setBQuestions    Json?
-  setBStartedAt    DateTime?
-  setBDraft        Json?
-  setBDraftSavedAt DateTime?
-  setBAnswers      Json?
-  submittedAt      DateTime?
+  setBQuestions     Json?
+  setBStartedAt     DateTime?
+  setBDraft         Json?
+  setBDraftSavedAt  DateTime?
+  setBAnswers       Json?
+  submittedAt       DateTime?
   /// Set B scoring: queued, running, done or failed, with the AI's marking and what went wrong if it failed.
-  evalStatus       String?
-  evalError        String?
-  evalStartedAt    DateTime?
-  evaluatedAt      DateTime?
-  evaluation       Json?
-  employee         Employee?            @relation(fields: [employeeId], references: [id], onDelete: SetNull)
-  course           Course?              @relation(fields: [courseId], references: [id], onDelete: SetNull)
-  enrollment       Enrollment?          @relation(fields: [enrollmentId], references: [id], onDelete: SetNull)
+  evalStatus        String?
+  evalError         String?
+  evalStartedAt     DateTime?
+  evaluatedAt       DateTime?
+  evaluation        Json?
+  /// The proctor service stopped this test for breaking the rules. The attempt is closed with no result; a retake
+  /// comes 30 days later like any other (lib/kaushal-plan.ts).
+  proctorStoppedAt  DateTime?
+  proctorStopReason String?
+  employee          Employee?            @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+  course            Course?              @relation(fields: [courseId], references: [id], onDelete: SetNull)
+  enrollment        Enrollment?          @relation(fields: [enrollmentId], references: [id], onDelete: SetNull)
 
   @@unique([enrollmentId, attemptNumber])
   @@index([type, startedAt])
@@ -1388,11 +1394,31 @@ model KaushalOverride {
 
 /// Kaushal scheme settings. One row, id "default".
 model KaushalSettings {
-  id          String   @id @default("default")
+  id             String    @id @default("default")
   /// Companies whose on-roll plant staff are in Kaushal (RDC plants only).
-  companies   Json
+  companies      Json
   /// Automatic enrolment, reminders and Monday e-mails. Off until the member lists have been checked.
-  automationOn Boolean @default(false)
-  updatedById String?
-  updatedAt   DateTime @updatedAt
+  automationOn   Boolean   @default(false)
+  /// The last daily run of the automation, and what it did.
+  lastRunAt      DateTime?
+  lastRunSummary Json?
+  updatedById    String?
+  updatedAt      DateTime  @updatedAt
+}
+
+/// Every Kaushal e-mail: ENROLLED (put on a course, with the choice of the others), WEEKLY (Monday: own score and
+/// what is left), RETAKE (a new attempt has opened). `week` (the Monday's date) keeps the weekly mail to one a week.
+model KaushalMailLog {
+  id         String   @id @default(cuid())
+  employeeId String
+  kind       String
+  week       String?
+  courseId   String?
+  status     String
+  error      String?
+  sentAt     DateTime @default(now())
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId, kind])
+  @@index([kind, week])
 }

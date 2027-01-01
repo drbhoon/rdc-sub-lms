@@ -1,0 +1,113 @@
+/** The Kaushal e-mails. Pure, so the wording can be tested and shown. */
+import { FUNCTION_NAME, MARKS, type Colour, type KaushalFunction } from "./kaushal-scheme";
+
+function escapeHtml(value: string) {
+  return value.replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!);
+}
+
+const COLOUR_HEX: Record<Colour, string> = { GREEN: "#2e9e4f", YELLOW: "#c99a06", RED: "#d64545" };
+const colourWord = (colour: Colour) => colour[0] + colour.slice(1).toLowerCase();
+const list = (names: string[]) => names.length <= 1 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+const base = (appUrl: string) => appUrl.replace(/\/$/, "");
+
+export type EnrolledMail = {
+  name: string;
+  /** The course they were put on. */
+  enrolled: { fn: KaushalFunction; courseId: string };
+  /** The others still to turn Green that they may add. */
+  offer: KaushalFunction[];
+};
+
+/** Put on a Kaushal course; with more left, the choice of one, two or all. */
+export function enrolledMessage(input: EnrolledMail, appUrl: string) {
+  const course = `Kaushal ${FUNCTION_NAME[input.enrolled.fn]}`;
+  const courseLink = `${base(appUrl)}/learn/courses/${input.enrolled.courseId}`;
+  const choose = `${base(appUrl)}/learn/kaushal`;
+  const others = input.offer.map((fn) => `Kaushal ${FUNCTION_NAME[fn]}`);
+  const subject = `Kaushal: you are enrolled in ${course}`;
+  const choiceText = others.length
+    ? [`You are not yet Green in ${list(others)} either. You may take ${others.length === 1 ? "it" : "one, two or all of them"} now as well: choose here`, choose, ""]
+    : [];
+  const text = [
+    `Dear ${input.name},`,
+    "",
+    `You have been enrolled in ${course} on RDC Learning, as part of the Kaushal scheme.`,
+    "Finish the course, then take its Kaushal test on your own whenever you are ready. The test is proctored: your camera watches while you answer.",
+    "",
+    `Open the course: ${courseLink}`,
+    "",
+    ...choiceText,
+    "Green is 76.7% (23 of 30) and above, Yellow 63% to 76.7%, Red below.",
+    "",
+    "Regards,",
+    "RDC Learning",
+  ].join("\n");
+  const choiceHtml = others.length
+    ? `<p>You are not yet Green in <strong>${escapeHtml(list(others))}</strong> either. You may take ${others.length === 1 ? "it" : "one, two or all of them"} now as well: <a href="${choose}">choose here</a>.</p>`
+    : "";
+  const html = `<p>Dear ${escapeHtml(input.name)},</p><p>You have been enrolled in <strong>${course}</strong> on RDC Learning, as part of the Kaushal scheme.</p><p>Finish the course, then take its Kaushal test on your own whenever you are ready. The test is proctored: your camera watches while you answer.</p><p><a href="${courseLink}">Open the course</a></p>${choiceHtml}<p>Green is 76.7% (23 of 30) and above, Yellow 63% to 76.7%, Red below.</p><p>Regards,<br/>RDC Learning</p>`;
+  return { subject, text, html };
+}
+
+export type WeeklyMail = {
+  name: string;
+  colours: Record<KaushalFunction, Colour>;
+  required: KaushalFunction[];
+  score: number;
+  target: { text: string; met: boolean };
+  /** Enrolled and still to finish: the course to open. */
+  toFinish: { fn: KaushalFunction; courseId: string }[];
+  /** Used up: when the next attempt opens. */
+  retakeOn: { fn: KaushalFunction; date: string }[];
+  /** Not enrolled yet, may add. */
+  offer: KaushalFunction[];
+};
+
+/** Monday: their own Kaushal score and colours, and what is left for them to do. */
+export function weeklyMessage(input: WeeklyMail, appUrl: string) {
+  const mine = `${base(appUrl)}/learn/kaushal`;
+  const subject = `Your Kaushal score this week: ${input.score}`;
+  const functions = (Object.keys(input.colours) as KaushalFunction[]);
+  const rows = functions.map((fn) => `${FUNCTION_NAME[fn]}: ${colourWord(input.colours[fn])} (${MARKS[input.colours[fn]]})${input.required.includes(fn) ? "" : " - not required for you"}`);
+  const todo = [
+    ...input.toFinish.map((item) => `Finish Kaushal ${FUNCTION_NAME[item.fn]}: ${base(appUrl)}/learn/courses/${item.courseId}`),
+    ...input.retakeOn.map((item) => `Kaushal ${FUNCTION_NAME[item.fn]}: your next attempt opens on ${item.date}`),
+    ...(input.offer.length ? [`Not started: ${list(input.offer.map((fn) => `Kaushal ${FUNCTION_NAME[fn]}`))}. Add ${input.offer.length === 1 ? "it" : "them"} here: ${mine}`] : []),
+  ];
+  const text = [
+    `Dear ${input.name},`,
+    "",
+    `Your Kaushal score is ${input.score} out of 5.`,
+    ...rows,
+    "",
+    input.target.met ? `Target met: ${input.target.text}. Well done.` : `Your target: ${input.target.text}.`,
+    "",
+    ...(todo.length ? ["Still to do:", ...todo, ""] : []),
+    `Your Kaushal page: ${mine}`,
+    "",
+    "Regards,",
+    "RDC Learning",
+  ].join("\n");
+  const chips = functions.map((fn) => `<td style="padding:6px 10px;border-radius:6px;background:${COLOUR_HEX[input.colours[fn]]};color:#fff;font-weight:700;text-align:center">${FUNCTION_NAME[fn]}<br/>${colourWord(input.colours[fn])}</td>`).join('<td style="width:6px"></td>');
+  const todoHtml = todo.length
+    ? `<p><strong>Still to do</strong></p><ul>${[
+        ...input.toFinish.map((item) => `<li>Finish <a href="${base(appUrl)}/learn/courses/${item.courseId}">Kaushal ${FUNCTION_NAME[item.fn]}</a></li>`),
+        ...input.retakeOn.map((item) => `<li>Kaushal ${FUNCTION_NAME[item.fn]}: your next attempt opens on ${item.date}</li>`),
+        ...(input.offer.length ? [`<li>Not started: ${escapeHtml(list(input.offer.map((fn) => `Kaushal ${FUNCTION_NAME[fn]}`)))}. <a href="${mine}">Add ${input.offer.length === 1 ? "it" : "them"}</a></li>`] : []),
+      ].join("")}</ul>`
+    : "";
+  const html = `<p>Dear ${escapeHtml(input.name)},</p><p>Your Kaushal score is <strong>${input.score}</strong> out of 5.</p><table role="presentation" style="border-collapse:separate"><tr>${chips}</tr></table><p>${input.target.met ? `<strong>Target met</strong>: ${escapeHtml(input.target.text)}. Well done.` : `Your target: ${escapeHtml(input.target.text)}.`}</p>${todoHtml}<p><a href="${mine}">Your Kaushal page</a></p><p>Regards,<br/>RDC Learning</p>`;
+  return { subject, text, html };
+}
+
+export type RetakeMail = { name: string; fn: KaushalFunction; courseId: string };
+
+/** A new attempt has opened, 30 days after the last one. */
+export function retakeMessage(input: RetakeMail, appUrl: string) {
+  const course = `Kaushal ${FUNCTION_NAME[input.fn]}`;
+  const link = `${base(appUrl)}/learn/courses/${input.courseId}/kaushal`;
+  const subject = `Kaushal: a new attempt at ${course} is open`;
+  const text = [`Dear ${input.name},`, "", `A new attempt at the ${course} test is open for you. Take it on your own whenever you are ready; it is proctored.`, "", `Open the test: ${link}`, "", "Regards,", "RDC Learning"].join("\n");
+  const html = `<p>Dear ${escapeHtml(input.name)},</p><p>A new attempt at the <strong>${course}</strong> test is open for you. Take it on your own whenever you are ready; it is proctored.</p><p><a href="${link}">Open the test</a></p><p>Regards,<br/>RDC Learning</p>`;
+  return { subject, text, html };
+}

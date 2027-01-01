@@ -1,4 +1,4 @@
-import "server-only";
+// Not server-only: the worker runs the Kaushal automation from this too.
 import { db } from "@/lib/db";
 import { summarize } from "@/lib/kaushal-rules";
 import {
@@ -67,6 +67,8 @@ export type Outsider = {
   rollType: string | null;
   why: string;
   removed: boolean;
+  /** Accounts or Head Office: cannot be added. */
+  barred: boolean;
   joinsOn: Date | null;
 };
 
@@ -85,7 +87,11 @@ function attemptColour(attempt: { status: string; setAResult: unknown; evaluatio
   return null;
 }
 
-export async function kaushalRoster(now = new Date()): Promise<{ members: Member[]; outsiders: Outsider[]; companies: string[] }> {
+/**
+ * Everyone's standing. `only` narrows it to one person (the learner's own page): everybody is still read, because
+ * whether a trainee is a Cub depends on how many others joined the same day, but results are read for them alone.
+ */
+export async function kaushalRoster(now = new Date(), only?: string): Promise<{ members: Member[]; outsiders: Outsider[]; companies: string[] }> {
   const { chosen } = await loadKaushalCompanies();
   const [employees, overrides, baselines, attempts] = await Promise.all([
     db.employee.findMany({
@@ -95,10 +101,10 @@ export async function kaushalRoster(now = new Date()): Promise<{ members: Member
         rollType: true, dateOfJoining: true, locationPlant: true, company: { select: { name: true } },
       },
     }),
-    db.kaushalOverride.findMany(),
-    db.kaushalBaseline.findMany(),
+    db.kaushalOverride.findMany({ where: only ? { employeeId: only } : {} }),
+    db.kaushalBaseline.findMany({ where: only ? { employeeId: only } : {} }),
     db.kaushalAttempt.findMany({
-      where: { employeeId: { not: null }, status: "SUBMITTED" },
+      where: { employeeId: only ?? { not: null }, status: "SUBMITTED", proctorStoppedAt: null },
       select: { employeeId: true, type: true, status: true, setAResult: true, evaluation: true, evalStatus: true, submittedAt: true, evaluatedAt: true, startedAt: true },
     }),
   ]);
@@ -110,7 +116,7 @@ export async function kaushalRoster(now = new Date()): Promise<{ members: Member
   const batchSizes = traineeBatchSizes(people);
   const overrideOf = new Map(overrides.map((row) => [row.employeeId, row]));
 
-  // The latest decisive test result per person and function.
+  // The best test result per person and function: a retake never takes a colour away.
   const tested = new Map<string, FunctionState>();
   for (const attempt of attempts) {
     const fn = functionOfType(attempt.type);
@@ -120,13 +126,14 @@ export async function kaushalRoster(now = new Date()): Promise<{ members: Member
     const at = attempt.evaluatedAt ?? attempt.submittedAt ?? attempt.startedAt;
     const key = `${attempt.employeeId}:${fn}`;
     const seen = tested.get(key);
-    if (!seen || (seen.at && at > seen.at)) tested.set(key, { colour: result.colour, source: "TEST", percent: result.percent, at });
+    if (!seen || result.percent > (seen.percent ?? -1)) tested.set(key, { colour: result.colour, source: "TEST", percent: result.percent, at });
   }
   const filed = new Map(baselines.map((row) => [`${row.employeeId}:${row.function}`, row]));
 
   const members: Member[] = [];
   const outsiders: Outsider[] = [];
   employees.forEach((employee, index) => {
+    if (only && employee.id !== only) return;
     const override = overrideOf.get(employee.id);
     const placement = withOverride(placePerson(people[index], { companies: chosen, batchSizes, now, override }), override);
     const base = {
@@ -135,7 +142,7 @@ export async function kaushalRoster(now = new Date()): Promise<{ members: Member
     };
     if (!placement.inScheme) {
       const removed = Boolean(override && !override.included);
-      if (placement.nearMiss || removed || placement.joinsOn) outsiders.push({ ...base, why: placement.why, removed, joinsOn: placement.joinsOn });
+      if (placement.nearMiss || removed || placement.joinsOn) outsiders.push({ ...base, why: placement.why, removed, barred: Boolean(placement.barred), joinsOn: placement.joinsOn });
       return;
     }
     const functions = Object.fromEntries(FUNCTIONS.map((fn) => {

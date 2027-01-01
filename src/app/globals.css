@@ -1006,3 +1006,5 @@ table[data-xl] th[data-sort="desc"]::after { content:"\25BC"; color:#1d4ed8; }
 .k-green { background:#2e9e4f; } .k-yellow { background:#f2c12e; color:#3b2f00; } .k-red { background:#d64545; }
 .k-filters { align-items:end; margin-bottom:.6rem; }
 .k-filter-buttons { grid-column:1/-1; display:flex; gap:.5rem; flex-wrap:wrap; }
+.k-automation.k-on { border-left:5px solid #2e9e4f; }
+.k-automation.k-off { border-left:5px solid #b8c2d1; }

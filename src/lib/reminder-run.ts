@@ -31,6 +31,8 @@ export async function runCourseReminders(now = new Date()) {
     take: 10000,
   });
   const sentToday = new Set(alreadyReminded.map((log) => `${log.employeeId}:${log.courseId}`));
+  // With the Kaushal automation on, Kaushal courses are reminded weekly, on Monday, by lib/kaushal-automation (Dr Bhoon).
+  const kaushalWeekly = Boolean((await db.kaushalSettings.findUnique({ where: { id: "default" }, select: { automationOn: true } }))?.automationOn);
   const enrollments = await db.enrollment.findMany({
     where: {
       status: { not: EnrollmentStatus.COMPLETED },
@@ -40,7 +42,7 @@ export async function runCourseReminders(now = new Date()) {
       employee: { status: "ACTIVE" },
       // An inactive course (an admin has set it inactive) is switched off: nobody is reminded about it,
       // however long ago they were enrolled. Reactivating it brings the reminders back.
-      course: { status: "PUBLISHED", isActive: true },
+      course: { status: "PUBLISHED", isActive: true, ...(kaushalWeekly ? { kaushalType: null } : {}) },
     },
     include: { employee: true, course: true },
     orderBy: { enrolledAt: "asc" },

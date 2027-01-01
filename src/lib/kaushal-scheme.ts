@@ -14,8 +14,8 @@
  * Cub: an on-roll trainee whose date of joining is shared by 3 or more on-roll trainees (a campus batch).
  * Colt: an on-roll trainee whose date of joining is shared by no more than 2, or any TP trainee.
  *
- * Colour per function from the final score (0.4 x Set A + 0.6 x Set B): Green 77%+ (5 marks), Yellow 63% to under
- * 77% (3), Red below (1). Not taken = Red. Kaushal score = average of the three marks; a plant's index = the average
+ * Colour per function from the final score (0.4 x Set A + 0.6 x Set B): Green 23 of 30 (76.7%) and above (5 marks),
+ * Yellow 63% up to that (3), Red below (1). Green is 23 of 30 as on the slide and in HR's sheet (his answer 2027-01-01). Not taken = Red. Kaushal score = average of the three marks; a plant's index = the average
  * of its people's scores.
  */
 
@@ -34,7 +34,8 @@ export const functionOfType = (type: string | null | undefined): KaushalFunction
 export type Colour = "GREEN" | "YELLOW" | "RED";
 export const COLOURS: Colour[] = ["GREEN", "YELLOW", "RED"];
 export const MARKS: Record<Colour, number> = { GREEN: 5, YELLOW: 3, RED: 1 };
-export const GREEN_FROM = 77;
+/** 23 of 30 = 76.67%: a shade under, so a final of exactly 23/30 is Green despite floating-point rounding. */
+export const GREEN_FROM = 76.66;
 export const YELLOW_FROM = 63;
 export const SCORE_TARGET = 3.5;
 export const JOIN_WAIT_DAYS = 30;
@@ -106,6 +107,15 @@ export function ownFunction(person: { masterRole?: string | null; designation?: 
 
 // ---------- who is in ----------
 
+const ACCOUNTS_WORDS = [/account/, /\bfinance\b/, /\bfinanace\b/, /\baam\b/, /\bcfo\b/];
+
+/** Accounts staff and anyone at Head Office are never in Kaushal. */
+export function barredWhy(person: { masterRole?: string | null; designation?: string | null; location?: string | null }): string | null {
+  if (any(`${norm(person.masterRole)} ${norm(person.designation)}`, ACCOUNTS_WORDS)) return "Accounts: always excluded";
+  if (/^head office\b/.test(norm(person.location)) || norm(person.location) === "ho") return "Head Office: always excluded";
+  return null;
+}
+
 export type Category = "STAFF" | "STAFF_TP" | "CUB" | "COLT" | "COLT_TP" | "ADDED";
 export const CATEGORY_NAME: Record<Category, string> = {
   STAFF: "Plant staff",
@@ -133,6 +143,8 @@ export const isSisterCompanySite = (location: string | null | undefined) => /^\s
 
 export type Placement = {
   inScheme: boolean;
+  /** Accounts or Head Office: always out, whatever a Super Admin chooses (Dr Bhoon, 2027-01-01). */
+  barred?: boolean;
   category: Category | null;
   salesTrainee: boolean;
   /** Functions they must turn Green in: all three, or Technical only for a Sales trainee. */
@@ -172,6 +184,10 @@ export function placePerson(person: SchemePerson, context: { companies: string[]
   const joinsOn = person.dateOfJoining ? new Date(person.dateOfJoining.getTime() + JOIN_WAIT_DAYS * DAY) : null;
   const waiting = Boolean(joinsOn && joinsOn > context.now);
   const out = (why: string, nearMiss = false): Placement => ({ inScheme: false, category: null, salesTrainee: false, required: [...FUNCTIONS], why, nearMiss, joinsOn: null });
+
+  // Always out, even when a Super Admin adds them (Dr Bhoon, 2027-01-01).
+  const bar = barredWhy(person);
+  if (bar) return { ...out(bar), barred: true };
 
   // A trainee engineer with no role yet is a campus engineer: plant work.
   const traineeOperational = operational || (trainee && !sales && /engineer/.test(norm(person.designation)) && !any(roleText(person), NOT_OPERATIONAL_WORDS));
@@ -217,7 +233,8 @@ export function placePerson(person: SchemePerson, context: { companies: string[]
 
 /** The rules left them out, or they are waiting, but a Super Admin added them. */
 export function withOverride(placement: Placement, override: Override): Placement {
-  if (!override?.included || placement.inScheme) return placement;
+  if (placement.barred && override?.included) return { ...placement, why: `${placement.why}; the Super Admin's add does not count`, nearMiss: true };
+  if (!override?.included || placement.inScheme || placement.barred) return placement;
   return { ...placement, inScheme: true, category: placement.category ?? "ADDED", why: `Added by Super Admin: ${override.reason}`, joinsOn: null };
 }
 

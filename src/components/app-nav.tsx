@@ -24,6 +24,7 @@ const ICONS: Record<string, LucideIcon> = {
   "/admin/kaushal-members": Users,
   "/admin/kaushal-index": Factory,
   "/admin/kaushal": Award,
+  "/learn/kaushal": Award,
   "/admin/kaushal-sittings": CalendarClock,
   "/admin/kaushal-questions": FileQuestion,
   "/admin/proctoring": ScanFace,

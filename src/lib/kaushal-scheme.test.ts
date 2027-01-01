@@ -12,9 +12,10 @@ const person = (over: Partial<SchemePerson>): SchemePerson => ({
 const place = (p: SchemePerson, people: SchemePerson[] = [p]) => placePerson(p, { companies, batchSizes: traineeBatchSizes(people), now });
 
 describe("colours and scores", () => {
-  it("Green from 77, Yellow from 63", () => {
-    expect(colourForPercent(77)).toBe("GREEN");
-    expect(colourForPercent(76.9)).toBe("YELLOW");
+  it("Green from 23 of 30 (76.7%), Yellow from 63", () => {
+    expect(colourForPercent((23 / 30) * 100)).toBe("GREEN");
+    expect(colourForPercent(0.4 * 80 + 0.6 * (23 / 30) * 100 - 0.5)).toBe("GREEN");
+    expect(colourForPercent((22.9 / 30) * 100)).toBe("YELLOW");
     expect(colourForPercent(63)).toBe("YELLOW");
     expect(colourForPercent(62.9)).toBe("RED");
   });
@@ -38,6 +39,13 @@ describe("who is in", () => {
   it("role from designation when master Role is empty", () => expect(place(person({ masterRole: null, designation: "Assistant Manager - Technical" })).inScheme).toBe(true));
   it("TP Batching Plant Operator is in", () => expect(place(person({ rollType: "offroll", masterRole: "BPO", designation: "Batching Plant Operator", plantCode: null, companyName: "Third Party" }))).toMatchObject({ inScheme: true, category: "STAFF_TP" }));
   it("TP at a Robo/Ultrafine site is out but flagged", () => expect(place(person({ rollType: "offroll", masterRole: "BPO", designation: "Batching Plant Operator", plantCode: null, companyName: "Third Party", location: "ROBO-Girmapur Plant" }))).toMatchObject({ inScheme: false, nearMiss: true }));
+  it("Accounts are always out, even when added", () => {
+    const placed = place(person({ masterRole: "AAM", designation: "Area Accounts Manager" }));
+    expect(placed).toMatchObject({ inScheme: false, barred: true });
+    expect(withOverride(placed, { included: true, reason: "asked" }).inScheme).toBe(false);
+    expect(place(person({ rollType: "offroll", masterRole: "Accounts", designation: "Trainee Accounts", plantCode: null, companyName: "Third Party" })).barred).toBe(true);
+  });
+  it("Head Office is always out", () => expect(place(person({ masterRole: "Technical", designation: "Manager - Technical", location: "Head office" }))).toMatchObject({ inScheme: false, barred: true }));
   it("other TP staff are out", () => expect(place(person({ rollType: "offroll", masterRole: "Driver", designation: "Driver", plantCode: null, companyName: "Third Party" })).inScheme).toBe(false));
   it("new joiners wait 30 days", () => {
     const placed = place(person({ dateOfJoining: d("2026-12-20") }));

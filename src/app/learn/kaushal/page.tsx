@@ -1,0 +1,62 @@
+import Link from "next/link";
+import { enrolMeInKaushal } from "@/actions/kaushal-scheme";
+import { ActionForm } from "@/components/action-form";
+import { formatIstDate } from "@/lib/ist";
+import { kaushalPlans } from "@/lib/kaushal-automation";
+import { CATEGORY_NAME, FUNCTIONS, FUNCTION_NAME, MARKS, type Colour } from "@/lib/kaushal-scheme";
+import { requireUser } from "@/lib/session";
+
+const WORD: Record<Colour, string> = { GREEN: "Green", YELLOW: "Yellow", RED: "Red" };
+
+/** A member's own Kaushal: colours, score, target, and the courses to finish or add. */
+export default async function MyKaushalPage() {
+  const user = await requireUser();
+  const { plans, courses } = user.employeeId ? await kaushalPlans(new Date(), user.employeeId) : { plans: [], courses: {} };
+  const mine = plans[0];
+  if (!mine) {
+    return <main className="container"><section className="card">
+      <h1>My Kaushal</h1>
+      <p>You are not in the Kaushal scheme. Kaushal is for RDC plant staff, trainees and Batching Plant Operators.</p>
+    </section></main>;
+  }
+  const { member, plan, enrolments } = mine;
+  return <main className="container">
+    <section className="card">
+      <span className="badge">{CATEGORY_NAME[member.category]}</span>
+      <h1>My Kaushal</h1>
+      <div className="score-strip">
+        <div className="score-box"><span>Kaushal score</span><strong>{member.score}</strong></div>
+        {FUNCTIONS.map((fn) => <div className="score-box" key={fn}><span>{FUNCTION_NAME[fn]}</span><strong><span className={`k-chip k-${member.functions[fn].colour.toLowerCase()}`}>{member.functions[fn].colour[0]}</span> {WORD[member.functions[fn].colour]}</strong></div>)}
+      </div>
+      <p>{member.target.met ? <><strong>Target met:</strong> {member.target.text}. Well done.</> : <><strong>Your target:</strong> {member.target.text}{member.target.due ? `, by ${formatIstDate(member.target.due)}` : ""}.</>}</p>
+      <p className="muted">Green is 76.7% (23 of 30) and above (5 marks), Yellow 63% to 76.7% (3), Red below or not taken (1). Your score is the average of the three.</p>
+    </section>
+
+    <section className="card">
+      <h2>Your Kaushal courses</h2>
+      <div className="table-wrap"><table>
+        <thead><tr><th>Function</th><th>Colour</th><th>What next</th></tr></thead>
+        <tbody>{FUNCTIONS.map((fn) => {
+          const state = member.functions[fn];
+          const enrolment = enrolments[fn];
+          const course = courses[fn];
+          let next: React.ReactNode;
+          if (!member.placement.required.includes(fn)) next = <span className="muted">Not required for you</span>;
+          else if (state.colour === "GREEN") next = "Done";
+          else if (enrolment) next = plan.retakeOn[fn]
+            ? <>Next attempt opens on {formatIstDate(plan.retakeOn[fn]!)}</>
+            : <Link className="button secondary small" href={`/learn/courses/${enrolment.courseId}`}>Open the course</Link>;
+          else if (course && plan.offer.includes(fn)) next = <ActionForm action={enrolMeInKaushal} submitLabel={`Add Kaushal ${FUNCTION_NAME[fn]}`} buttonClassName="small" className="reminder-row"><input type="hidden" name="fn" value={fn} /></ActionForm>;
+          else next = <span className="muted">Not open yet</span>;
+          return <tr key={fn}>
+            <td><strong>Kaushal {FUNCTION_NAME[fn]}</strong></td>
+            <td><span className={`k-chip k-${state.colour.toLowerCase()}`}>{state.colour[0]}</span> {WORD[state.colour]} ({MARKS[state.colour]}){state.percent !== null ? <span className="muted"> · {state.percent}%</span> : null}</td>
+            <td>{next}</td>
+          </tr>;
+        })}</tbody>
+      </table></div>
+      {plan.offer.length > 1 && <ActionForm action={enrolMeInKaushal} submitLabel="Add all of them" className="reminder-row"><input type="hidden" name="fn" value="all" /></ActionForm>}
+      <p className="muted">Finish each course, then take its Kaushal test on your own. Tests are proctored. You get a reminder and your score every Monday.</p>
+    </section>
+  </main>;
+}

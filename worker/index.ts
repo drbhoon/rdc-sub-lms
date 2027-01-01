@@ -15,6 +15,7 @@ import { courseTextWithOcr } from "../src/lib/course-text";
 import { createDailyJob, scheduledTime } from "../src/lib/daily-schedule";
 import { env } from "../src/lib/env";
 import { runKaushalTick } from "../src/lib/kaushal-attempts";
+import { runKaushalAutomation } from "../src/lib/kaushal-automation";
 import { runReportTick } from "../src/lib/trainee-report-engine";
 import { masterConfigured } from "../src/lib/master";
 import { syncEmployeesFromMaster } from "../src/lib/master-sync";
@@ -291,6 +292,21 @@ function startDailyJobs() {
     }));
   }
 
+  // Kaushal: enrolment, retakes and (Mondays) each member's score e-mail. Does nothing until a Super Admin switches it on.
+  const kaushalAt = scheduledTime(process.env.KAUSHAL_TIME_IST, "08:00", onTestBed);
+  if (kaushalAt) {
+    jobs.push(createDailyJob({
+      name: "kaushal automation",
+      at: kaushalAt,
+      run: async () => {
+        const result = await runKaushalAutomation();
+        console.log(result
+          ? `[schedule] kaushal: ${result.members} members, ${result.enrolled} enrolled, ${result.retakes} retakes opened, ${result.weekly} weekly e-mails${result.stoppedAtCap ? " (stopped at the day's mail cap; the rest tomorrow)" : ""}`
+          : "[schedule] kaushal: switched off");
+      },
+    }));
+  }
+
   // The Activity History keeps seven days; anything older goes, so the table stays small.
   const pruneAt = scheduledTime(process.env.ACTIVITY_PRUNE_TIME_IST, "03:30", onTestBed);
   if (pruneAt) {
@@ -306,7 +322,7 @@ function startDailyJobs() {
 
   const pad = (value: number) => String(value).padStart(2, "0");
   const describe = (at: typeof syncAt) => at ? `${pad(at.hour)}:${pad(at.minute)} IST` : "off";
-  console.log(`[schedule] employee master sync ${syncAt && !masterConfigured() ? "off (no master configured)" : describe(syncAt)}; course reminders ${describe(remindAt)}; activity history clean-up ${describe(pruneAt)}`);
+  console.log(`[schedule] employee master sync ${syncAt && !masterConfigured() ? "off (no master configured)" : describe(syncAt)}; course reminders ${describe(remindAt)}; kaushal ${describe(kaushalAt)}; activity history clean-up ${describe(pruneAt)}`);
   if (!jobs.length) return () => undefined;
 
   let ticking = false;

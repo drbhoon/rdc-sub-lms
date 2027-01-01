@@ -29,7 +29,7 @@ export async function scheduleStanding(enrollment: Enrolled): Promise<ScheduleLe
   const standing = await kaushalStanding(enrollment.employeeId, enrollment.courseId);
   if (!standing) return { ...base, ready: false, note: "Course is not published" };
   if (standing.passed) return { ...base, ready: false, note: "Already passed" };
-  if (standing.released) return { ...base, ready: false, note: `Taking it now (started by ${standing.sitting!.supervisor.name})` };
+  if (standing.released && standing.sitting) return { ...base, ready: false, note: `Taking it now (started by ${standing.sitting.supervisor.name})` };
   if (standing.locked.length) return { ...base, ready: false, note: "Course module not finished" };
   const sitting = standing.sitting;
   const booked = sitting && (sitting.state === "upcoming" || sitting.state === "waiting")

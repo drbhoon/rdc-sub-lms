@@ -3,7 +3,6 @@ import localFont from "next/font/local";
 import "./globals.css";
 import { db } from "@/lib/db";
 import { logout } from "@/actions/auth";
-import { supervisingCount } from "@/lib/kaushal-sittings";
 import { currentUser, hasRole, needsPhoto } from "@/lib/session";
 import { AppNav, type NavItem } from "@/components/app-nav";
 import { withBase } from "@/lib/base-path";
@@ -49,7 +48,6 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
       { href: "/admin/kaushal-members", label: "Kaushal members", groupStart: true },
       { href: "/admin/kaushal-index", label: "Kaushal plant index" },
       { href: "/admin/kaushal", label: "Kaushal results" },
-      { href: "/admin/kaushal-sittings", label: "Kaushal sittings" },
       { href: "/admin/kaushal-questions", label: "Kaushal questions" },
       // The monthly trainee reports, as sub-items of Assessments. More assessments will join them here.
       { href: "/admin/assessments/ops", label: "Operational Trainee Report", heading: "Assessments" },
@@ -66,12 +64,16 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   if (user && hasRole(user, "TEACHER")) navItems.push({ href: "/teacher/courses", label: "Teacher" });
   if (user && hasRole(user, "LEARNER")) {
     navItems.push({ href: "/learn/courses", label: "My courses" });
+    // Someone the Kaushal scheme has reached: enrolled on a Kaushal course or sent a Kaushal e-mail.
+    if (user.employeeId) {
+      const inKaushal = await db.enrollment.count({ where: { employeeId: user.employeeId, isTeacherPreview: false, course: { kaushalType: { not: null } } } })
+        || await db.kaushalMailLog.count({ where: { employeeId: user.employeeId } });
+      if (inKaushal) navItems.push({ href: "/learn/kaushal", label: "My Kaushal" });
+    }
     if (user.employeeId) navItems.push({ href: "/learn/request", label: "Request a course" }, { href: "/learn/achievements", label: "My points and badges" }, { href: "/learn/leaderboard", label: "Leaderboard" });
   }
   // The face proctored tests compare against; the page also leads a manager to the photos they approve.
   if (user?.employee && proctorConfigured()) navItems.push({ href: "/learn/test-photo", label: "Test photo" });
-  // Only for a manager who has been chosen to supervise a Kaushal test.
-  if (user?.employeeId && await supervisingCount(user.employeeId)) navItems.push({ href: "/learn/supervise", label: "Supervise tests" });
   if (ownStart > 0 && navItems[ownStart]) navItems[ownStart] = { ...navItems[ownStart], groupStart: true };
   // The reels items sit together at the bottom of the list: watch (everyone who signs in), upload (with an employee
   // record) and, for an administrator, review. The reels report is one of the Reports.

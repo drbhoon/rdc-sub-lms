@@ -18,8 +18,8 @@ Source: "Kaushal Model -2025.pptx" (Training\Kaushal\Scheme), Dr Bhoon's message
   **Colt:** Dr Bhoon's rule: any trainee on third party; or an on-roll trainee whose date of joining is shared by
   no more than 2 trainees (not campus). The slides name "COLT and COLT-T" but give no separate targets for them.
 - **Colour per function (slide 5)**, on a score out of 30:
-  - Green: 77% or more (23-30), 5 marks;
-  - Yellow: 63% to under 77% (19-22), 3 marks;
+  - Green: 23-30, i.e. 76.7% or more, 5 marks (he confirmed 23 of 30 on 2027-01-01, not a strict 77%);
+  - Yellow: 63% to under 76.7% (19-22), 3 marks;
   - Red: under 62% (0-18), 1 mark. Not taken counts as Red, 0/30 (the example sheet).
 - **Kaushal score of a person** = average of the three marks (e.g. 5, 3, 1 gives 3.0).
   **Kaushal index of a plant/location/company** = average of its people's scores. Targets are set in DISHA
@@ -56,7 +56,7 @@ Source: "Kaushal Model -2025.pptx" (Training\Kaushal\Scheme), Dr Bhoon's message
 6. Super Admin add/remove with reason; everything else automatic.
 7. Starting status from Dr Bhoon's upload file.
 
-## Stage 1 built (2027-01-01, not committed)
+## Stage 1 built (2027-01-01, committed 9813cbe)
 
 - Master sync now copies date of joining, plant code, Role and on roll / third party (`Employee.dateOfJoining`, `plantCode`, `masterRole`, `rollType`). The portal API already sent them. Members appear only after the first sync following deploy.
 - Rules: `src/lib/kaushal-scheme.ts` (pure, tested). Roster, colours, plant index: `src/lib/kaushal-standing.ts`.
@@ -64,3 +64,21 @@ Source: "Kaushal Model -2025.pptx" (Training\Kaushal\Scheme), Dr Bhoon's message
 - Run over the master CSV of 2026-11-28: about 745 in Kaushal (360 plant staff, about 250 TP Batching Plant Operators, 67 Cubs in three campus batches, about 70 Colts, 17 of them Sales trainees on Technical only); 76 people close to the rules are listed as "Left out: check these".
 - Third-party staff at ROBO-/ULT- locations (sister companies) are left out and listed. ZingHR and Truein spell some plants differently; the plant index matches names allowing two letters' difference.
 - Nothing is enrolled or e-mailed yet. Stage 2 (auto-enrolment, choice e-mail, Monday reminders and score mail, retake after 30 days, proctoring) waits until he has checked the lists.
+
+## Stage 2 built (2027-01-01, not committed)
+
+- Accounts and Head Office are always out (`barredWhy`), even when a Super Admin added them; the add button refuses them.
+- Automation switch on Kaushal members (OFF after deploy until a Super Admin switches it on), with a preview and Run now. Worker job "kaushal automation" daily at `KAUSHAL_TIME_IST` (08:00):
+  - enrols each member in the first non-Green function (own function first) and e-mails the choice of the other non-Green courses (one, two or all, from "My Kaushal");
+  - opens a new attempt 30 days after a test that was not Green (Yellow may retake, Green never), with an e-mail;
+  - every Monday (IST) e-mails each member only their own score and what is left;
+  - every mail is logged once (`KaushalMailLog`), so a rerun sends nothing twice; at most 1,500 mails a run.
+- Kaushal courses: newest PUBLISHED and active course per `kaushalType`. Kaushal courses get no daily course reminders while the automation is on.
+- Supervised sittings are gone: the test is self-paced and proctored. A test the proctor stops closes with no result; the next attempt opens 30 days later. "Kaushal sittings" / "Supervise tests" menus removed; learners get "My Kaushal".
+- Green line: 23 of 30 = 76.7% (he confirmed 2027-01-01, as on the slide and in HR's sheet), not a strict 77%.
+- HR's Kaushal Index workbook (e.g. "Kaushal 2026-Sept 26.xlsx") uploads as it is on the status-file card (`src/lib/kaushal-index-import.ts`):
+  - colour from the Viva Score (out of 30): 23+ Green, 19-22 Yellow, below 19 or "Failed" Red; blank, Pending, Not Joined, Reappear, NA = not taken;
+  - visible sheets only: his published index is built (pivot) from the visible "Main" sheet. The hidden "Original Main" and "Trainees as of June" are older copies that disagree with Main (60 people) and with each other (48 trainees), so trainees load only once HR unhides the right sheet.
+  - His answers: Yellow = 3 (the sheet's formula gives 1, a slip); not taken = 1 and every member counts (the sheet gives 0 and leaves untested people out).
+  - Local run: 459 colours for 191 people; 7 codes not in LMS; 179 of them are members (average 3.75); 12 are outside the rules (mostly Area Office staff with no plant code) and show under "Left out".
+- Verified locally end to end: switch on, run (743 enrolled, 743 mails), Monday run (743 score mails), rerun the same week (nothing sent), learner My Kaushal and Add all, proctored test start, proctor stop (no result, retake date), retake opening on day 30 with its mail. 548 tests pass.

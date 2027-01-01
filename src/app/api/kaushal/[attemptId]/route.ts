@@ -2,8 +2,11 @@ import { after } from "next/server";
 import { revalidatePath } from "next/cache";
 import { readDraft } from "@/lib/assessment-draft";
 import {
-  mayContinue, readTextDraft, saveSetADraft, saveSetBDraft, scoreSetB, setBRemaining, startSetB, submitSetA, submitSetB,
+  closeStoppedAttempt, mayContinue, readTextDraft, saveSetADraft, saveSetBDraft, scoreSetB, setBRemaining, startSetB, submitSetA, submitSetB,
 } from "@/lib/kaushal-attempts";
+import { KAUSHAL_NAME, NOT_QUALIFIED_MESSAGE, type KaushalType } from "@/lib/kaushal-rules";
+import { finishSession, proctorConfigured } from "@/lib/proctor";
+import { STOPPED_MESSAGE, stoppedReasons } from "@/lib/proctor-stopped";
 import { currentUser } from "@/lib/session";
 import { db } from "@/lib/db";
 
@@ -52,16 +55,33 @@ export async function POST(request: Request, context: { params: Promise<{ attemp
   const attempt = await db.kaushalAttempt.findFirst({ where: { id: attemptId, employeeId: input.employeeId }, select: { id: true, courseId: true, enrollmentId: true, setBStartedAt: true } });
   if (!attempt) return json({ message: "Assessment attempt not found." }, 404);
   const { courseId } = attempt;
+  // Stopped by the proctor: nothing more is taken from this attempt; it closes with no result.
+  const stopped = (await stoppedReasons([attemptId])).get(attemptId);
+  if (stopped) {
+    await closeStoppedAttempt(attemptId, stopped);
+    if (courseId) revalidatePath(`/learn/courses/${courseId}`);
+    return json({ message: STOPPED_MESSAGE, submitted: true }, 409);
+  }
+  // Once the attempt is over, its proctor session ends with it (best effort, never holds the answers back).
+  const finish = async () => {
+    if (!proctorConfigured()) return;
+    const row = await db.kaushalAttempt.findUnique({ where: { id: attemptId }, select: { id: true, type: true, startedAt: true, employee: { select: { employeeCode: true, name: true, email: true } } } });
+    if (!row?.employee) return;
+    await finishSession({
+      id: row.id, startedAt: row.startedAt, assessment: { id: `kaushal:${row.type}`, title: KAUSHAL_NAME[row.type as KaushalType] ?? "Kaushal" },
+      person: { code: row.employee.employeeCode, name: row.employee.name, email: row.employee.email },
+    });
+  };
 
   if (input.body.action === "submitA") {
     const outcome = await submitSetA(attemptId, input.employeeId, readDraft(input.body.answers));
     if (!outcome) return json({ message: STEP }, 409);
     if (courseId) revalidatePath(`/learn/courses/${courseId}`);
-    return json({ ...outcome, message: outcome.qualified ? "You have qualified for Set B." : "Your Set A marks do not qualify you for Set B. HR will allow you a retest." });
+    if (!outcome.qualified && !outcome.already) after(finish);
+    return json({ ...outcome, message: outcome.qualified ? "You have qualified for Set B." : NOT_QUALIFIED_MESSAGE });
   }
   if (input.body.action === "startB") {
-    // Set B is part of the same supervised sitting. Handing answers in is never blocked.
-    if (!await mayContinue(attempt)) return json({ message: "Your supervised sitting has ended. Ask your administrator to schedule Set B with a supervisor." }, 409);
+    if (!await mayContinue(attempt)) return json({ message: STEP }, 409);
     const outcome = await startSetB(attemptId, input.employeeId);
     if (!outcome) return json({ message: STEP }, 409);
     // The clock is the server's: the browser is told how much is left, not trusted to keep its own count.
@@ -71,7 +91,7 @@ export async function POST(request: Request, context: { params: Promise<{ attemp
     const outcome = await submitSetB(attemptId, input.employeeId, readTextDraft(input.body.answers));
     if (!outcome) return json({ message: STEP }, 409);
     // Scoring takes up to a minute: after the answer has gone back. The worker picks it up if this process dies.
-    if (!outcome.already) after(() => scoreSetB(attemptId));
+    if (!outcome.already) after(async () => { await finish(); await scoreSetB(attemptId); });
     if (courseId) revalidatePath(`/learn/courses/${courseId}`);
     return json({ submitted: true, message: "Your answers have been submitted." });
   }

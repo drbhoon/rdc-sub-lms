@@ -1,11 +1,13 @@
 import { Users } from "lucide-react";
 import { UserRole } from "@prisma/client";
-import { clearKaushalOverride, saveKaushalCompanies, setKaushalMembership, uploadKaushalStatus } from "@/actions/kaushal-scheme";
+import { clearKaushalOverride, runKaushalNow, saveKaushalCompanies, setKaushalAutomation, setKaushalMembership, uploadKaushalStatus } from "@/actions/kaushal-scheme";
+import { db } from "@/lib/db";
+import { kaushalPreview, type RunSummary } from "@/lib/kaushal-automation";
 import { ActionForm } from "@/components/action-form";
 import { AdminHero } from "@/components/admin-ui";
 import { CollapsibleCard } from "@/components/collapsible-card";
 import { withBase } from "@/lib/base-path";
-import { formatIstDate } from "@/lib/ist";
+import { formatIst, formatIstDate } from "@/lib/ist";
 import { CATEGORY_NAME, FUNCTIONS, FUNCTION_NAME, type Category, type Colour } from "@/lib/kaushal-scheme";
 import { kaushalRoster, loadKaushalCompanies, plantIndex } from "@/lib/kaushal-standing";
 import { hasRole, requireRole } from "@/lib/session";
@@ -26,7 +28,11 @@ export default async function KaushalMembersPage({ searchParams }: { searchParam
   const user = await requireRole(UserRole.ADMIN);
   const superAdmin = hasRole(user, "SUPER_ADMIN");
   const params = await searchParams;
-  const [{ members, outsiders }, companies] = await Promise.all([kaushalRoster(), loadKaushalCompanies()]);
+  const [{ members, outsiders }, companies, settings, preview] = await Promise.all([
+    kaushalRoster(), loadKaushalCompanies(), db.kaushalSettings.findUnique({ where: { id: "default" } }), kaushalPreview(),
+  ]);
+  const automationOn = Boolean(settings?.automationOn);
+  const lastRun = settings?.lastRunSummary as RunSummary | null | undefined;
   const { overall } = plantIndex(members);
   const q = (params.q ?? "").trim().toLowerCase();
   const plants = [...new Set(members.map((member) => member.location ?? "Unknown"))].sort();
@@ -46,6 +52,23 @@ export default async function KaushalMembersPage({ searchParams }: { searchParam
       <div className="score-box"><span>Kaushal index</span><strong>{overall ?? "-"}</strong></div>
       <div className="score-box"><span>Cubs / Colts</span><strong>{count("CUB")} / {count("COLT") + count("COLT_TP")}</strong></div>
       <div className="score-box"><span>Target met</span><strong>{members.filter((member) => member.target.met).length}</strong></div>
+    </section>
+
+    <section className={`card k-automation ${automationOn ? "k-on" : "k-off"}`}>
+      <h2>Automation: {automationOn ? "ON" : "OFF"}</h2>
+      <p>{automationOn
+        ? "Every day at 08:00: everyone in Kaushal is put on a course in which they are not Green (and e-mailed the choice of the others), and a new attempt opens 30 days after a test that was not Green. Every Monday each member gets their own score and what is left. Kaushal courses get no daily reminders."
+        : "Nothing is enrolled or e-mailed while the automation is off."}</p>
+      <p><strong>{automationOn ? "Today's run" : "If switched on today"}:</strong> {preview.enrol} to be enrolled ({FUNCTIONS.map((fn) => `${FUNCTION_NAME[fn]} ${preview.byFunction[fn]}`).join(", ")}), {preview.retakes} retake{preview.retakes === 1 ? "" : "s"} to open, {preview.allGreen} already Green in everything required.</p>
+      {preview.missingCourses.length > 0 && <p className="message error-box">No published, active Kaushal course for {preview.missingCourses.map((fn) => FUNCTION_NAME[fn]).join(", ")}: nobody can be put on {preview.missingCourses.length === 1 ? "it" : "them"}. Set the course&apos;s Kaushal type and publish it.</p>}
+      {lastRun && <p className="muted">Last run {formatIst(new Date(lastRun.ranAt))}: {lastRun.enrolled} enrolled, {lastRun.retakes} retakes opened, {lastRun.weekly} Monday e-mails{lastRun.mailsFailed ? `, ${lastRun.mailsFailed} e-mails failed` : ""}{lastRun.stoppedAtCap ? " (stopped at the day's mail limit; the rest follow next day)" : ""}.</p>}
+      {superAdmin && <div className="k-filter-buttons">
+        <form action={setKaushalAutomation}>
+          <input type="hidden" name="on" value={automationOn ? "no" : "yes"} />
+          <button className={automationOn ? "secondary" : undefined}>{automationOn ? "Switch off" : "Switch on"}</button>
+        </form>
+        {automationOn && <ActionForm action={runKaushalNow} submitLabel="Run now" buttonClassName="secondary">{null}</ActionForm>}
+      </div>}
     </section>
 
     <section className="card">
@@ -115,6 +138,7 @@ export default async function KaushalMembersPage({ searchParams }: { searchParam
             {superAdmin && <td>
               {row.removed
                 ? <form action={clearKaushalOverride}><input type="hidden" name="employeeId" value={row.employeeId} /><button className="small secondary">Undo</button></form>
+                : row.barred ? <span className="muted">Cannot be added</span>
                 : <details className="request-ask"><summary className="button small secondary">Add</summary>
                   <ActionForm action={setKaushalMembership} submitLabel="Add to Kaushal" buttonClassName="small">
                     <input type="hidden" name="employeeId" value={row.employeeId} /><input type="hidden" name="included" value="in" />
@@ -131,6 +155,7 @@ export default async function KaushalMembersPage({ searchParams }: { searchParam
 
     {superAdmin && <CollapsibleCard title="Starting status file" summary="Employee Code + Batching, Materials, Technical">
       <p>Upload the current colours: <strong>Employee Code</strong>, then <strong>Batching</strong>, <strong>Materials</strong> and <strong>Technical</strong> as GREEN, YELLOW or RED. Leave a cell blank when the person has not taken it (it counts as Red). A Kaushal test taken after the upload replaces the file&apos;s colour.</p>
+      <p className="muted">HR&apos;s Kaushal Index workbook (e.g. &quot;Kaushal 2026-Sept 26.xlsx&quot;) can be uploaded as it is. The <strong>Viva Score</strong> of each function gives the colour: 23 of 30 or more Green, 19 to 22 Yellow, below 19 or &quot;Failed&quot; Red; blank, Pending, Not Joined, Reappear and NA count as not taken. Only visible sheets are read: unhide a sheet to load it.</p>
       <p><a className="button secondary" href={withBase("/api/kaushal-scheme/template.xlsx")}>Download the template (every member)</a></p>
       <ActionForm action={uploadKaushalStatus} submitLabel="Upload status file">
         <input type="file" name="file" accept=".xlsx,.csv" required aria-label="Status file" />

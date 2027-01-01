@@ -32,7 +32,7 @@ export const DEFAULT_MCQ_SECONDS = 30;
 
 export const isKaushalType = (value: unknown): value is KaushalType => typeof value === "string" && (KAUSHAL_TYPES as readonly string[]).includes(value);
 
-export const NOT_QUALIFIED_MESSAGE = "Your Set A marks do not qualify you for Set B. HR will allow you a retest.";
+export const NOT_QUALIFIED_MESSAGE = "Your Set A marks do not qualify you for Set B. A new attempt opens 30 days after this test.";
 
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
@@ -64,7 +64,8 @@ export type Verdict =
   | "pass"
   | "fail"
   | "no_set_a"
-  | "not_scored";
+  | "not_scored"
+  | "stopped";
 
 export const VERDICT_LABEL: Record<Verdict, string> = {
   not_started: "Not started",
@@ -76,6 +77,7 @@ export const VERDICT_LABEL: Record<Verdict, string> = {
   fail: "FAIL",
   no_set_a: "No Set A taken",
   not_scored: "Old rules – not scored",
+  stopped: "Stopped by proctor – no result",
 };
 
 export type SummaryInput = {
