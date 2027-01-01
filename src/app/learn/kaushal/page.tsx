@@ -28,6 +28,7 @@ export default async function MyKaushalPage() {
         <div className="score-box"><span>Kaushal score</span><strong>{member.score}</strong></div>
         {FUNCTIONS.map((fn) => <div className="score-box" key={fn}><span>{FUNCTION_NAME[fn]}</span><strong><span className={`k-chip k-${member.functions[fn].colour.toLowerCase()}`}>{member.functions[fn].colour[0]}</span> {WORD[member.functions[fn].colour]}</strong></div>)}
       </div>
+      {!member.placement.salesTrainee && <p><strong>Kaushal:</strong> be Green in all three. Take them in this order: {member.order.map((fn) => FUNCTION_NAME[fn]).join(", ")}.</p>}
       <p>{member.target.met ? <><strong>Target met:</strong> {member.target.text}. Well done.</> : <><strong>Your target:</strong> {member.target.text}{member.target.due ? `, by ${formatIstDate(member.target.due)}` : ""}.</>}</p>
       <p className="muted">Green is 76.7% (23 of 30) and above (5 marks), Yellow 63% to 76.7% (3), Red below or not taken (1). Your score is the average of the three.</p>
     </section>
@@ -36,7 +37,7 @@ export default async function MyKaushalPage() {
       <h2>Your Kaushal courses</h2>
       <div className="table-wrap"><table>
         <thead><tr><th>Function</th><th>Colour</th><th>What next</th></tr></thead>
-        <tbody>{FUNCTIONS.map((fn) => {
+        <tbody>{[...member.order, ...FUNCTIONS.filter((fn) => !member.order.includes(fn))].map((fn) => {
           const state = member.functions[fn];
           const enrolment = enrolments[fn];
           const course = courses[fn];
@@ -55,8 +56,9 @@ export default async function MyKaushalPage() {
           </tr>;
         })}</tbody>
       </table></div>
+      {plan.backstop && <p className="message">Choose at least one course{plan.backstop.fn ? <> by {formatIstDate(plan.backstop.on)}, or you will be put on Kaushal {FUNCTION_NAME[plan.backstop.fn]}</> : null}.</p>}
       {plan.offer.length > 1 && <ActionForm action={enrolMeInKaushal} submitLabel="Add all of them" className="reminder-row"><input type="hidden" name="fn" value="all" /></ActionForm>}
-      <p className="muted">Finish each course, then take its Kaushal test on your own. Tests are proctored. You get a reminder and your score every Monday.</p>
+      <p className="muted">Finish each course, then take its Kaushal test on your own. Tests are proctored. You get your score and a reminder every Monday until you are Green in all.</p>
     </section>
   </main>;
 }

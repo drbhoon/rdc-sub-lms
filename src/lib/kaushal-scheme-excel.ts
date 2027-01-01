@@ -16,14 +16,14 @@ export async function membersWorkbook() {
   const workbook = new ExcelJS.Workbook();
   const sheet = workbook.addWorksheet("Kaushal members");
   sheet.addRow(["Employee Code", "Name", "Category", "Company", "Plant Code", "Location", "Role", "Designation", "Date of Joining",
-    ...FUNCTIONS.map((fn) => FUNCTION_NAME[fn]), ...FUNCTIONS.map((fn) => `${FUNCTION_NAME[fn]} %`), "Kaushal Score", "Target", "Target met", "Due", "Own function", "Why in Kaushal"]);
+    ...FUNCTIONS.map((fn) => FUNCTION_NAME[fn]), ...FUNCTIONS.map((fn) => `${FUNCTION_NAME[fn]} %`), "Kaushal Score", "Target", "Target met", "Due", "Course order", "Next course", "In index", "Why in Kaushal"]);
   styleHeader(sheet.getRow(1));
   for (const member of members) {
     const row = sheet.addRow([
       member.code, member.name, CATEGORY_NAME[member.category], member.company, member.plantCode ?? "", member.location ?? "", member.role ?? "", member.designation,
       member.dateOfJoining ?? "",
       ...FUNCTIONS.map((fn) => member.functions[fn].colour), ...FUNCTIONS.map((fn) => member.functions[fn].percent ?? ""),
-      member.score, member.target.text, member.target.met ? "Yes" : "No", member.target.due ?? "", member.own ? FUNCTION_NAME[member.own] : "", member.placement.why,
+      member.score, member.target.text, member.target.met ? "Yes" : "No", member.target.due ?? "", member.order.map((fn) => FUNCTION_NAME[fn]).join(", "), member.first ? FUNCTION_NAME[member.first] : "All Green", member.placement.salesTrainee ? "No (Sales)" : "Yes", member.placement.why,
     ]);
     FUNCTIONS.forEach((fn, index) => paint(row.getCell(10 + index), member.functions[fn].colour));
     row.getCell(9).numFmt = "dd-mmm-yyyy";

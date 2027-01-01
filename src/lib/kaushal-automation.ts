@@ -2,9 +2,11 @@
  * The Kaushal automation (Dr Bhoon, 2027-01-01): from enrolment to Kaushal score with no human step but a Super
  * Admin's add or remove. Runs once a day from the worker (and from the Super Admin's "Run now"), only while switched on.
  *
- *  - puts everyone in Kaushal on at least one course in which they are not Green, and e-mails the choice of the rest;
+ *  - e-mails each new member to choose one, two or all of the Kaushal courses; with nothing chosen a week later, puts
+ *    them on the first course in their order in which they are not Green (the only automatic enrolment);
  *  - opens a new attempt 30 days after a test that was used up and not Green;
- *  - on Monday, e-mails every member their own Kaushal score, colours and what is left (instead of daily reminders).
+ *  - on Monday, e-mails every member not yet Green in everything their own score, colours and what is left (the only
+ *    reminder: no daily ones).
  *
  * Not server-only: the worker imports it. Every e-mail is logged in KaushalMailLog, which is also what keeps the
  * Monday mail to one a week, even across a restart or a second run.
@@ -15,7 +17,7 @@ import { isSmtpConfigured, transport } from "@/lib/course-notifications";
 import { db } from "@/lib/db";
 import { env } from "@/lib/env";
 import { formatIstDate } from "@/lib/ist";
-import { enrolledMessage, retakeMessage, weeklyMessage } from "@/lib/kaushal-mail";
+import { enrolledMessage, inviteMessage, retakeMessage, weeklyMessage } from "@/lib/kaushal-mail";
 import { isIstMonday, istWeek, planFor, type FunctionEnrolment, type Plan } from "@/lib/kaushal-plan";
 import { FUNCTIONS, FUNCTION_TYPE, functionOfType, type Colour, type KaushalFunction } from "@/lib/kaushal-scheme";
 import { kaushalRoster, loadKaushalCompanies, type Member } from "@/lib/kaushal-standing";
@@ -78,14 +80,21 @@ export type MemberPlan = { member: Member; plan: Plan; enrolments: Partial<Recor
 
 export async function kaushalPlans(now = new Date(), only?: string): Promise<{ plans: MemberPlan[]; courses: KaushalCourses }> {
   const [{ members }, courses] = await Promise.all([kaushalRoster(now, only), kaushalCourses()]);
-  const enrolments = await kaushalEnrolments(courses, only ? [only] : undefined);
+  const [enrolments, invites] = await Promise.all([
+    kaushalEnrolments(courses, only ? [only] : undefined),
+    db.kaushalMailLog.groupBy({ by: ["employeeId"], where: { kind: "INVITED", ...(only ? { employeeId: only } : {}) }, _min: { sentAt: true } }),
+  ]);
+  const invitedAt = new Map(invites.map((row) => [row.employeeId, row._min.sentAt]));
   const courseIds = Object.fromEntries(FUNCTIONS.map((fn) => [fn, courses[fn]?.id ?? null]));
   return {
     courses,
     plans: members.map((member) => {
       const mine = enrolments.get(member.employeeId) ?? {};
       const colours = Object.fromEntries(FUNCTIONS.map((fn) => [fn, member.functions[fn].colour])) as Record<KaushalFunction, Colour>;
-      return { member, enrolments: mine, plan: planFor({ required: member.placement.required, colours, first: member.first, enrolments: mine, courses: courseIds, now }) };
+      return { member, enrolments: mine, plan: planFor({
+        order: member.order, colours, enrolments: mine, everEnrolled: Object.keys(mine).length > 0,
+        invitedAt: invitedAt.get(member.employeeId) ?? null, courses: courseIds, now,
+      }) };
     }),
   };
 }
@@ -94,10 +103,20 @@ export async function kaushalPlans(now = new Date(), only?: string): Promise<{ p
 export async function kaushalPreview(now = new Date()) {
   const { plans, courses } = await kaushalPlans(now);
   const count = (fn: KaushalFunction) => plans.filter((row) => row.plan.enrol === fn).length;
+  const waiting = plans.filter((row) => row.plan.backstop && !row.plan.invite);
   return {
     members: plans.length,
+    /** To be e-mailed to choose their course(s). */
+    invite: plans.filter((row) => row.plan.invite).length,
+    /** Invited, still choosing, and the course the LMS would choose for them (by function). */
+    choosing: waiting.length,
+    inviteBy: Object.fromEntries(FUNCTIONS.map((fn) => [fn, plans.filter((row) => row.plan.invite && row.plan.backstop?.fn === fn).length])) as Record<KaushalFunction, number>,
+    choosingBy: Object.fromEntries(FUNCTIONS.map((fn) => [fn, waiting.filter((row) => row.plan.backstop?.fn === fn).length])) as Record<KaushalFunction, number>,
+    /** The week is up with nothing chosen: the LMS enrols them today. */
     enrol: plans.filter((row) => row.plan.enrol).length,
     byFunction: Object.fromEntries(FUNCTIONS.map((fn) => [fn, count(fn)])) as Record<KaushalFunction, number>,
+    /** Still to be Green in something: they get the Monday mail. */
+    reminded: plans.filter((row) => row.plan.open.length).length,
     retakes: plans.reduce((sum, row) => sum + row.plan.retakes.length, 0),
     allGreen: plans.filter((row) => !row.plan.open.length).length,
     /** Open functions with no Kaushal course published: nobody can be put on them. */
@@ -106,7 +125,7 @@ export async function kaushalPreview(now = new Date()) {
   };
 }
 
-async function sendMail(employeeId: string, to: string, kind: string, message: { subject: string; text: string; html: string }, extra: { week?: string; courseId?: string } = {}) {
+async function sendMail(employeeId: string, to: string, kind: string, message: { subject: string; text: string; html: string }, extra: { week?: string; courseId?: string; at?: Date } = {}) {
   let status = "SENT";
   let error: string | null = null;
   if (!isSmtpConfigured()) status = "SKIPPED";
@@ -119,13 +138,14 @@ async function sendMail(employeeId: string, to: string, kind: string, message: {
       console.error(`[kaushal] could not e-mail ${to}:`, error);
     }
   }
-  await db.kaushalMailLog.create({ data: { employeeId, kind, status, error, week: extra.week ?? null, courseId: extra.courseId ?? null } });
+  await db.kaushalMailLog.create({ data: { employeeId, kind, status, error, week: extra.week ?? null, courseId: extra.courseId ?? null, ...(extra.at ? { sentAt: extra.at } : {}) } });
   return status;
 }
 
 export type RunSummary = {
   ranAt: string;
   members: number;
+  invited?: number;
   enrolled: number;
   retakes: number;
   weekly: number;
@@ -134,8 +154,9 @@ export type RunSummary = {
 };
 
 /**
- * One day's run. `force` runs it while switched off (never used by the schedule). Safe to run twice: enrolment only
- * happens to people on no open course, a retake only when the attempts are used up, and the weekly mail is logged.
+ * One day's run. `force` runs it while switched off (never used by the schedule). Safe to run twice: the invitation
+ * and the weekly mail are logged, the LMS enrols only someone never on a Kaushal course, and a retake opens only when
+ * the attempts are used up.
  */
 export async function runKaushalAutomation(options: { now?: Date; by?: string | null; force?: boolean } = {}): Promise<RunSummary | null> {
   const now = options.now ?? new Date();
@@ -147,16 +168,25 @@ export async function runKaushalAutomation(options: { now?: Date; by?: string | 
   const sentThisWeek = new Set((await db.kaushalMailLog.findMany({ where: { kind: "WEEKLY", week }, select: { employeeId: true } })).map((row) => row.employeeId));
   // Monday, or carrying on a Monday mail that stopped at the day's cap.
   const weeklyDay = isIstMonday(now) || sentThisWeek.size > 0;
-  const summary: RunSummary = { ranAt: now.toISOString(), members: plans.length, enrolled: 0, retakes: 0, weekly: 0, mailsFailed: 0, stoppedAtCap: false };
+  const summary: RunSummary = { ranAt: now.toISOString(), members: plans.length, invited: 0, enrolled: 0, retakes: 0, weekly: 0, mailsFailed: 0, stoppedAtCap: false };
   let mails = 0;
-  const mail = async (...args: Parameters<typeof sendMail>) => {
+  // Logged at the run's time, so "a week after the invitation" counts from the run that sent it.
+  const mail = async (employeeId: string, to: string, kind: string, message: Parameters<typeof sendMail>[3], extra: { week?: string; courseId?: string } = {}) => {
     mails += 1;
-    if ((await sendMail(...args)) === "FAILED") summary.mailsFailed += 1;
+    if ((await sendMail(employeeId, to, kind, message, { ...extra, at: now })) === "FAILED") summary.mailsFailed += 1;
   };
 
   for (const { member, plan, enrolments } of plans) {
     if (mails >= MAIL_CAP_PER_RUN) { summary.stoppedAtCap = true; break; }
     const justEnrolled: { fn: KaushalFunction; courseId: string }[] = [];
+
+    if (plan.invite) {
+      await mail(member.employeeId, member.email, "INVITED", inviteMessage({
+        name: member.name, offer: plan.offer,
+        backstop: { fn: plan.backstop?.fn ?? null, date: plan.backstop ? formatIstDate(plan.backstop.on) : "" },
+      }, env.APP_URL));
+      summary.invited = (summary.invited ?? 0) + 1;
+    }
 
     if (plan.enrol) {
       const course = courses[plan.enrol]!;
@@ -165,7 +195,7 @@ export async function runKaushalAutomation(options: { now?: Date; by?: string | 
         summary.enrolled += 1;
         justEnrolled.push({ fn: plan.enrol, courseId: course.id });
         await audit(options.by ?? null, "KAUSHAL_AUTO_ENROLLED", "Enrollment", created.id, { employeeCode: member.code, course: course.title });
-        await mail(member.employeeId, member.email, "ENROLLED", enrolledMessage({ name: member.name, enrolled: { fn: plan.enrol, courseId: course.id }, offer: plan.offer }, env.APP_URL), { courseId: course.id });
+        await mail(member.employeeId, member.email, "ENROLLED", enrolledMessage({ name: member.name, enrolled: { fn: plan.enrol, courseId: course.id }, offer: plan.offer, chosenByLms: true }, env.APP_URL), { courseId: course.id });
       } catch (error) {
         // Already on that course (a teacher's preview, or a race with another run): nothing to do.
         if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002")) throw error;
@@ -185,7 +215,8 @@ export async function runKaushalAutomation(options: { now?: Date; by?: string | 
       await mail(member.employeeId, member.email, "RETAKE", retakeMessage({ name: member.name, fn: retake.fn, courseId: enrolment.courseId }, env.APP_URL), { courseId: enrolment.courseId });
     }
 
-    if (weeklyDay && !sentThisWeek.has(member.employeeId)) {
+    // Weekly until Green in everything required; not on the day of the invitation (that mail says it all).
+    if (weeklyDay && plan.open.length && !plan.invite && !sentThisWeek.has(member.employeeId)) {
       const colours = Object.fromEntries(FUNCTIONS.map((fn) => [fn, member.functions[fn].colour])) as Record<KaushalFunction, Colour>;
       const opened = new Set(plan.retakes.map((retake) => retake.fn));
       const toFinish = [

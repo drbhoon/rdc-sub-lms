@@ -14,7 +14,7 @@ export default async function KaushalIndexPage() {
   return <main className="container wide">
     <AdminHero icon={Factory} title="Kaushal plant index" subtitle="Each plant's Kaushal index: the average Kaushal score of its people. Used in SARTAJ." />
     <section className="card">
-      <p><a className="button" href={withBase("/api/kaushal-scheme/plants.xlsx")}>Download for SARTAJ (Excel)</a> <span className="muted">All plants: <strong>{overall ?? "-"}</strong> from {members.length} people.</span></p>
+      <p><a className="button" href={withBase("/api/kaushal-scheme/plants.xlsx")}>Download for SARTAJ (Excel)</a> <span className="muted">All plants: <strong>{overall ?? "-"}</strong> from {plants.reduce((sum, plant) => sum + plant.people, 0)} people (Sales trainees are not in the index).</span></p>
       <p className="muted">Green 5, Yellow 3, Red 1 per function; a person&apos;s score is the average of the three; a plant&apos;s index is the average of its people. G / Y / R = how many people are Green, Yellow and Red.</p>
       <div className="table-wrap"><table className="table-compact">
         <thead><tr><th>Plant</th><th>People</th><th>Kaushal index</th>{FUNCTIONS.map((fn) => <th key={fn}>{FUNCTION_NAME[fn]}<br /><span className="muted">G / Y / R</span></th>)}</tr></thead>

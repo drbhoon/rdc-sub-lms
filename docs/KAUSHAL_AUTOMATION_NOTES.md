@@ -82,3 +82,15 @@ Source: "Kaushal Model -2025.pptx" (Training\Kaushal\Scheme), Dr Bhoon's message
   - His answers: Yellow = 3 (the sheet's formula gives 1, a slip); not taken = 1 and every member counts (the sheet gives 0 and leaves untested people out).
   - Local run: 459 colours for 191 people; 7 codes not in LMS; 179 of them are members (average 3.75); 12 are outside the rules (mostly Area Office staff with no plant code) and show under "Left out".
 - Verified locally end to end: switch on, run (743 enrolled, 743 mails), Monday run (743 score mails), rerun the same week (nothing sent), learner My Kaushal and Add all, proctored test start, proctor stop (no result, retake date), retake opening on day 30 with its mail. 548 tests pass.
+
+## Stage 3 correction (2027-01-01, his words): everyone does all three
+
+He: "anyone covered by Kaushal is to multiskill in all ... if 10 people in a plant covered by Kaushal, to get 5/5, all have to be green in all three. That is why Company Target is kept at 3.5/5." Cub and Colt targets are for absorption only.
+
+- Required: all three for everyone; Sales trainees Technical only, and Sales trainees are NOT in the plant/company index.
+- Target column: staff "Green in all three"; Cubs/Colts/Sales trainees show their absorption target.
+- Enrolment: a new member is e-mailed to choose one, two or all (kind INVITED); with nothing chosen 7 days later, the LMS enrols them in the first non-Green course in their order. That is the only automatic enrolment: after a Green the weekly mail asks them to add the next course.
+- Order (his): Technical staff (Technical, PQI, QC) Batching, Technical, Materials; Operations / PM / Plant Head / Logistics / BPO / trainees Batching, Materials, Technical; Sales trainees Technical. A course not yet published is skipped (the next in order is used).
+- Weekly (Monday) mail only, until Green in everything required; not on the invitation day.
+- Why the first preview showed Materials 0: no published Materials course on hr.rdcc.ai, and the master has no Materials role ("Executive Materials" carry Role = Operations), so everyone without an own function fell to Batching by a tie-break.
+- Local run (master CSV of 2026-11-28 + the Sept-26 workbook): 674 invited, 69 already Green in all; a week later the LMS would enrol Batching 597, Materials 34, Technical 43 (Materials/Technical are people already Green in Batching).

@@ -94,7 +94,7 @@ export const isSales = (person: { masterRole?: string | null; designation?: stri
 export const isBatchingOperator = (person: { masterRole?: string | null; designation?: string | null }) =>
   any(norm(person.masterRole), BPO_WORDS) || any(norm(person.designation), BPO_WORDS);
 
-/** The person's own function, taken first: BPO = Batching, Technical/PQI/QC = Technical, Materials = Materials. */
+/** The person's own function: BPO = Batching, Technical/PQI/QC = Technical, Materials = Materials. Shown, and sets the order. */
 export function ownFunction(person: { masterRole?: string | null; designation?: string | null }): KaushalFunction | null {
   if (isBatchingOperator(person)) return "batching";
   const role = roleText(person);
@@ -103,6 +103,16 @@ export function ownFunction(person: { masterRole?: string | null; designation?: 
   if (/material|mining/.test(role)) return "materials";
   if (/batching/.test(role)) return "batching";
   return null;
+}
+
+/**
+ * The order in which a person takes the three courses (Dr Bhoon, 2027-01-01): Technical staff (Technical, PQI, QC)
+ * Batching, Technical, Materials; everyone else (Operations, PM, Plant Head, Logistics, BPO, trainees) Batching,
+ * Materials, Technical. Sales trainees take Technical only.
+ */
+export function functionOrder(own: KaushalFunction | null, required: KaushalFunction[]): KaushalFunction[] {
+  const order: KaushalFunction[] = own === "technical" ? ["batching", "technical", "materials"] : ["batching", "materials", "technical"];
+  return order.filter((fn) => required.includes(fn));
 }
 
 // ---------- who is in ----------
@@ -243,22 +253,23 @@ export function withOverride(placement: Placement, override: Override): Placemen
 export type Target = { text: string; met: boolean; due: Date | null };
 
 /**
- * Cubs (not Sales): Green in all three within a year of joining. Sales trainees: Green in Technical within a year.
- * Everyone else (Colts included): Kaushal score 3.5 or more and Green in at least two functions within a year.
+ * Everyone covered does all three (Dr Bhoon, 2027-01-01: a plant is 5/5 only when all its people are Green in all
+ * three). The trainee targets below are for absorption only: Cubs Green in all three within a year of joining; Colts
+ * score 3.5 or more and Green in two within a year; Sales trainees Green in Technical within a year (and are not in
+ * the Kaushal index).
  */
 export function targetFor(placement: Pick<Placement, "category" | "salesTrainee">, colours: Record<KaushalFunction, Colour>, dateOfJoining: Date | null): Target {
   const greens = FUNCTIONS.filter((key) => colours[key] === "GREEN").length;
   const yearOn = (date: Date | null) => (date ? new Date(Date.UTC(date.getUTCFullYear() + 1, date.getUTCMonth(), date.getUTCDate())) : null);
-  if (placement.salesTrainee) return { text: "Green in Technical within a year of joining", met: colours.technical === "GREEN", due: yearOn(dateOfJoining) };
-  if (placement.category === "CUB") return { text: "Green in all three within a year of joining", met: greens === 3, due: yearOn(dateOfJoining) };
-  const trainee = placement.category === "COLT" || placement.category === "COLT_TP";
-  return { text: `Kaushal score ${SCORE_TARGET} or more, Green in two functions within a year`, met: kaushalScore(colours) >= SCORE_TARGET && greens >= 2, due: trainee ? yearOn(dateOfJoining) : null };
+  if (placement.salesTrainee) return { text: "For absorption: Green in Technical within a year of joining", met: colours.technical === "GREEN", due: yearOn(dateOfJoining) };
+  if (placement.category === "CUB") return { text: "For absorption: Green in all three within a year of joining", met: greens === 3, due: yearOn(dateOfJoining) };
+  if (placement.category === "COLT" || placement.category === "COLT_TP") {
+    return { text: `For absorption: Kaushal score ${SCORE_TARGET} or more, Green in two functions within a year of joining`, met: kaushalScore(colours) >= SCORE_TARGET && greens >= 2, due: yearOn(dateOfJoining) };
+  }
+  return { text: "Green in all three", met: greens === 3, due: null };
 }
 
-/** The first course to put them on: their own function if it is not Green, else their lowest colour (ties: Batching, Materials, Technical). */
-export function firstFunction(colours: Record<KaushalFunction, Colour>, required: KaushalFunction[], own: KaushalFunction | null): KaushalFunction | null {
-  const open = required.filter((key) => colours[key] !== "GREEN");
-  if (!open.length) return null;
-  if (own && open.includes(own)) return own;
-  return [...open].sort((a, b) => MARKS[colours[a]] - MARKS[colours[b]])[0];
+/** The next course in their order in which they are not Green; null when all required are Green. */
+export function firstFunction(colours: Record<KaushalFunction, Colour>, order: KaushalFunction[]): KaushalFunction | null {
+  return order.find((key) => colours[key] !== "GREEN") ?? null;
 }

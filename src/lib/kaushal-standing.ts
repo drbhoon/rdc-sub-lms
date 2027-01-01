@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { summarize } from "@/lib/kaushal-rules";
 import {
   FUNCTIONS, averageScore, colourForPercent, functionOfType, kaushalScore, ownFunction, placePerson, targetFor,
-  traineeBatchSizes, withOverride, firstFunction,
+  traineeBatchSizes, withOverride, firstFunction, functionOrder,
   type Category, type Colour, type KaushalFunction, type Placement, type SchemePerson, type Target,
 } from "@/lib/kaushal-scheme";
 
@@ -50,7 +50,9 @@ export type Member = {
   score: number;
   target: Target;
   own: KaushalFunction | null;
-  /** The function to be put on first (own function if not Green, else the lowest colour); null when all required are Green. */
+  /** The order they take the courses in (Technical staff B, T, M; everyone else B, M, T; Sales trainees T). */
+  order: KaushalFunction[];
+  /** The next course in that order in which they are not Green; null when all required are Green. */
   first: KaushalFunction | null;
   override: { included: boolean; reason: string; changedAt: Date } | null;
 };
@@ -165,7 +167,8 @@ export async function kaushalRoster(now = new Date(), only?: string): Promise<{ 
       score: kaushalScore(colours),
       target: targetFor(placement, colours, employee.dateOfJoining),
       own,
-      first: firstFunction(colours, placement.required, own),
+      order: functionOrder(own, placement.required),
+      first: firstFunction(colours, functionOrder(own, placement.required)),
       override: override ? { included: override.included, reason: override.reason, changedAt: override.changedAt } : null,
     });
   });
@@ -187,7 +190,9 @@ export type PlantRow = {
  * A plant is its ZingHR plant code, named by its commonest location. Third-party staff have no code: they join the
  * coded plant with the same location name, or form a row of their own location.
  */
-export function plantIndex(members: Member[]): { plants: PlantRow[]; overall: number | null } {
+/** Plant and company Kaushal index. Sales trainees are in Kaushal for their absorption target only, not in the index. */
+export function plantIndex(everyone: Member[]): { plants: PlantRow[]; overall: number | null } {
+  const members = everyone.filter((member) => !member.placement.salesTrainee);
   const clean = (value: string | null) => (value ?? "Unknown").trim().toLowerCase();
   const codedName = new Map<string, Map<string, number>>();
   for (const member of members) {

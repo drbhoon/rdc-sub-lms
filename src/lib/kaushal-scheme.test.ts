@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { masterJoiningDate } from "./master";
-import { colourForPercent, firstFunction, kaushalScore, parseColour, placePerson, targetFor, traineeBatchSizes, withOverride, type SchemePerson } from "./kaushal-scheme";
+import { colourForPercent, firstFunction, functionOrder, kaushalScore, parseColour, placePerson, targetFor, traineeBatchSizes, withOverride, type SchemePerson } from "./kaushal-scheme";
 
 const d = (iso: string) => new Date(`${iso}T00:00:00Z`);
 const now = d("2027-01-01");
@@ -82,15 +82,23 @@ describe("targets and first course", () => {
     expect(targetFor({ category: "CUB", salesTrainee: false }, { batching: G, materials: G, technical: Y }, d("2026-08-24")).met).toBe(false);
     expect(targetFor({ category: "CUB", salesTrainee: false }, { batching: G, materials: G, technical: G }, d("2026-08-24")).met).toBe(true);
   });
-  it("staff and Colts: 3.5 and two Greens", () => {
-    expect(targetFor({ category: "STAFF", salesTrainee: false }, { batching: G, materials: G, technical: R }, null).met).toBe(true);
+  it("staff: Green in all three; Colts (absorption): 3.5 and two Greens", () => {
+    expect(targetFor({ category: "STAFF", salesTrainee: false }, { batching: G, materials: G, technical: R }, null).met).toBe(false);
+    expect(targetFor({ category: "STAFF_TP", salesTrainee: false }, { batching: G, materials: G, technical: G }, null).met).toBe(true);
     expect(targetFor({ category: "COLT", salesTrainee: false }, { batching: G, materials: Y, technical: Y }, null).met).toBe(false);
+    expect(targetFor({ category: "COLT", salesTrainee: false }, { batching: G, materials: G, technical: R }, null).met).toBe(true);
   });
-  it("own function first, else the lowest colour", () => {
-    const colours = { batching: Y, materials: R, technical: G };
-    expect(firstFunction(colours, ["batching", "materials", "technical"], "batching")).toBe("batching");
-    expect(firstFunction(colours, ["batching", "materials", "technical"], "technical")).toBe("materials");
-    expect(firstFunction({ batching: G, materials: G, technical: G }, ["batching", "materials", "technical"], null)).toBeNull();
+  it("course order: Technical staff B, T, M; everyone else B, M, T; Sales T only", () => {
+    const all = ["batching", "materials", "technical"] as const;
+    expect(functionOrder("technical", [...all])).toEqual(["batching", "technical", "materials"]);
+    expect(functionOrder(null, [...all])).toEqual(["batching", "materials", "technical"]);
+    expect(functionOrder("materials", [...all])).toEqual(["batching", "materials", "technical"]);
+    expect(functionOrder("technical", ["technical"])).toEqual(["technical"]);
+  });
+  it("next course: the first in their order that is not Green", () => {
+    expect(firstFunction({ batching: Y, materials: R, technical: G }, ["batching", "materials", "technical"])).toBe("batching");
+    expect(firstFunction({ batching: G, materials: R, technical: Y }, ["batching", "technical", "materials"])).toBe("technical");
+    expect(firstFunction({ batching: G, materials: G, technical: G }, ["batching", "materials", "technical"])).toBeNull();
   });
 });
 

@@ -57,11 +57,12 @@ export default async function KaushalMembersPage({ searchParams }: { searchParam
     <section className={`card k-automation ${automationOn ? "k-on" : "k-off"}`}>
       <h2>Automation: {automationOn ? "ON" : "OFF"}</h2>
       <p>{automationOn
-        ? "Every day at 08:00: everyone in Kaushal is put on a course in which they are not Green (and e-mailed the choice of the others), and a new attempt opens 30 days after a test that was not Green. Every Monday each member gets their own score and what is left. Kaushal courses get no daily reminders."
+        ? "Every day at 08:00: each new member is e-mailed to choose one, two or all of the Kaushal courses; with nothing chosen a week later, the LMS puts them on the next course in their order (Technical staff Batching, Technical, Materials; everyone else Batching, Materials, Technical; Sales trainees Technical). A new attempt opens 30 days after a test that was not Green. Every Monday each member not yet Green in everything gets their own score and what is left. No daily reminders."
         : "Nothing is enrolled or e-mailed while the automation is off."}</p>
-      <p><strong>{automationOn ? "Today's run" : "If switched on today"}:</strong> {preview.enrol} to be enrolled ({FUNCTIONS.map((fn) => `${FUNCTION_NAME[fn]} ${preview.byFunction[fn]}`).join(", ")}), {preview.retakes} retake{preview.retakes === 1 ? "" : "s"} to open, {preview.allGreen} already Green in everything required.</p>
+      <p><strong>{automationOn ? "Today's run" : "If switched on today"}:</strong> {preview.invite} to be e-mailed to choose their course; {preview.choosing} choosing now; {preview.enrol} to be enrolled by the LMS after a week with nothing chosen{preview.enrol ? ` (${FUNCTIONS.map((fn) => `${FUNCTION_NAME[fn]} ${preview.byFunction[fn]}`).join(", ")})` : ""}; {preview.retakes} retake{preview.retakes === 1 ? "" : "s"} to open; {preview.reminded} get the Monday reminder; {preview.allGreen} Green in everything required.</p>
+      {(preview.invite + preview.choosing) > 0 && <p className="muted">If the new members choose nothing, the LMS will put them on: {FUNCTIONS.map((fn) => `${FUNCTION_NAME[fn]} ${preview.choosingBy[fn] + preview.inviteBy[fn]}`).join(", ")}.</p>}
       {preview.missingCourses.length > 0 && <p className="message error-box">No published, active Kaushal course for {preview.missingCourses.map((fn) => FUNCTION_NAME[fn]).join(", ")}: nobody can be put on {preview.missingCourses.length === 1 ? "it" : "them"}. Set the course&apos;s Kaushal type and publish it.</p>}
-      {lastRun && <p className="muted">Last run {formatIst(new Date(lastRun.ranAt))}: {lastRun.enrolled} enrolled, {lastRun.retakes} retakes opened, {lastRun.weekly} Monday e-mails{lastRun.mailsFailed ? `, ${lastRun.mailsFailed} e-mails failed` : ""}{lastRun.stoppedAtCap ? " (stopped at the day's mail limit; the rest follow next day)" : ""}.</p>}
+      {lastRun && <p className="muted">Last run {formatIst(new Date(lastRun.ranAt))}: {lastRun.invited ? `${lastRun.invited} invited to choose, ` : ""}{lastRun.enrolled} enrolled by the LMS, {lastRun.retakes} retakes opened, {lastRun.weekly} Monday e-mails{lastRun.mailsFailed ? `, ${lastRun.mailsFailed} e-mails failed` : ""}{lastRun.stoppedAtCap ? " (stopped at the day's mail limit; the rest follow next day)" : ""}.</p>}
       {superAdmin && <div className="k-filter-buttons">
         <form action={setKaushalAutomation}>
           <input type="hidden" name="on" value={automationOn ? "no" : "yes"} />
@@ -95,11 +96,11 @@ export default async function KaushalMembersPage({ searchParams }: { searchParam
       </form>
       <p className="muted">{shown.length} of {members.length} shown{shown.length > SHOWN ? `, the first ${SHOWN} below; narrow the search or download the Excel for all` : ""}. B, M, T = Batching, Materials, Technical. A colour with no test or file yet counts as Red.</p>
       <div className="table-wrap"><table className="table-compact">
-        <thead><tr><th>Person</th><th>Category</th><th>Plant</th><th>B</th><th>M</th><th>T</th><th>Score</th><th>Target</th><th>First course</th>{superAdmin && <th>Kaushal</th>}</tr></thead>
+        <thead><tr><th>Person</th><th>Category</th><th>Plant</th><th>B</th><th>M</th><th>T</th><th>Score</th><th>Target</th><th>Next course</th>{superAdmin && <th>Kaushal</th>}</tr></thead>
         <tbody>
           {shown.slice(0, SHOWN).map((member) => <tr key={member.employeeId}>
             <td><strong>{member.name}</strong><br /><span className="muted">{member.code} · {member.role || member.designation}{member.dateOfJoining ? ` · joined ${formatIstDate(member.dateOfJoining)}` : ""}</span></td>
-            <td>{CATEGORY_NAME[member.category]}{member.placement.salesTrainee && <><br /><span className="muted">Sales: Technical only</span></>}{member.category !== "STAFF" && member.category !== "STAFF_TP" && <><br /><span className="muted">{member.placement.why}</span></>}</td>
+            <td>{CATEGORY_NAME[member.category]}{member.placement.salesTrainee && <><br /><span className="muted">Sales: Technical only, not in the index</span></>}{member.category !== "STAFF" && member.category !== "STAFF_TP" && <><br /><span className="muted">{member.placement.why}</span></>}</td>
             <td>{member.location ?? "-"}{member.plantCode && <><br /><span className="muted">{member.plantCode}</span></>}</td>
             {FUNCTIONS.map((fn) => {
               const state = member.functions[fn];
@@ -108,7 +109,7 @@ export default async function KaushalMembersPage({ searchParams }: { searchParam
             })}
             <td><strong>{member.score}</strong></td>
             <td className={member.target.met ? "result-pass" : undefined}>{member.target.met ? "Met" : member.target.text}{!member.target.met && member.target.due && <><br /><span className="muted">by {formatIstDate(member.target.due)}</span></>}</td>
-            <td>{member.first ? FUNCTION_NAME[member.first] : <span className="muted">All Green</span>}</td>
+            <td>{member.first ? FUNCTION_NAME[member.first] : <span className="muted">All Green</span>}<br /><span className="muted">{member.order.map((fn) => FUNCTION_NAME[fn][0]).join(" → ")}</span></td>
             {superAdmin && <td>
               {member.override?.included
                 ? <form action={clearKaushalOverride}><input type="hidden" name="employeeId" value={member.employeeId} /><span className="muted">Added: {member.override.reason}</span><br /><button className="small secondary">Undo</button></form>

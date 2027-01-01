@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { enrolledMessage, weeklyMessage } from "./kaushal-mail";
+import { enrolledMessage, inviteMessage, weeklyMessage } from "./kaushal-mail";
 import { isIstMonday, istWeek, planFor, type FunctionEnrolment, type PlanInput } from "./kaushal-plan";
 
 const d = (iso: string) => new Date(iso);
@@ -10,33 +10,42 @@ const enrolment = (over: Partial<FunctionEnrolment> = {}): FunctionEnrolment => 
   enrollmentId: "e1", courseId: "cB", attemptsUsed: 0, attemptsAllowed: 1, inProgress: false, scoring: false, lastFinishedAt: null, ...over,
 });
 const input = (over: Partial<PlanInput>): PlanInput => ({
-  required: [...all], colours: { batching: "RED", materials: "RED", technical: "RED" }, first: "batching", enrolments: {}, courses, now, ...over,
+  order: ["batching", "materials", "technical"], colours: { batching: "RED", materials: "RED", technical: "RED" },
+  enrolments: {}, everEnrolled: true, invitedAt: null, courses, now, ...over,
 });
+const newcomer = (over: Partial<PlanInput> = {}) => input({ everEnrolled: false, ...over });
 
 describe("planFor", () => {
-  it("puts someone on no course on their first function and offers the rest", () => {
-    const plan = planFor(input({ first: "technical" }));
-    expect(plan.enrol).toBe("technical");
-    expect(plan.offer).toEqual(["batching", "materials"]);
-  });
-  it("does nothing more for someone already on an open course", () => {
-    const plan = planFor(input({ enrolments: { materials: enrolment({ courseId: "cM" }) } }));
+  it("a new member is first invited to choose, with the LMS's choice a week on", () => {
+    const plan = planFor(newcomer());
+    expect(plan.invite).toBe(true);
     expect(plan.enrol).toBeNull();
-    expect(plan.offer).toEqual(["batching", "technical"]);
+    expect(plan.backstop).toEqual({ on: d("2027-02-08T03:00:00Z"), fn: "batching" });
+    expect(plan.offer).toEqual(["batching", "materials", "technical"]);
   });
-  it("a course on a Green function does not count as being on one", () => {
-    const plan = planFor(input({ colours: { batching: "GREEN", materials: "YELLOW", technical: "RED" }, enrolments: { batching: enrolment() }, first: "materials" }));
-    expect(plan.enrol).toBe("materials");
+  it("invited under a week ago: wait", () => {
+    const plan = planFor(newcomer({ invitedAt: d("2027-01-28T03:00:00Z") }));
+    expect(plan).toMatchObject({ invite: false, enrol: null, backstop: { on: d("2027-02-04T03:00:00Z"), fn: "batching" } });
   });
-  it("skips a function with no course published", () => {
-    expect(planFor(input({ courses: { batching: null, materials: "cM", technical: "cT" } })).enrol).toBe("materials");
+  it("a week with nothing chosen: the first course in their order in which they are not Green", () => {
+    expect(planFor(newcomer({ invitedAt: d("2027-01-25T03:00:00Z") })).enrol).toBe("batching");
+    expect(planFor(newcomer({ invitedAt: d("2027-01-25T03:00:00Z"), colours: { batching: "GREEN", materials: "RED", technical: "RED" } })).enrol).toBe("materials");
+    expect(planFor(newcomer({ invitedAt: d("2027-01-25T03:00:00Z"), order: ["batching", "technical", "materials"], colours: { batching: "GREEN", materials: "RED", technical: "RED" } })).enrol).toBe("technical");
+  });
+  it("skips a course that is not published", () => {
+    expect(planFor(newcomer({ invitedAt: d("2027-01-25T03:00:00Z"), courses: { batching: null, materials: "cM", technical: "cT" } })).enrol).toBe("materials");
+  });
+  it("someone who has been on a course is never enrolled by the LMS again: after a Green they are reminded to add one", () => {
+    const plan = planFor(input({ colours: { batching: "GREEN", materials: "YELLOW", technical: "RED" }, enrolments: { batching: enrolment() } }));
+    expect(plan).toMatchObject({ invite: false, enrol: null, backstop: null });
+    expect(plan.offer).toEqual(["materials", "technical"]);
   });
   it("all Green: nothing", () => {
-    const plan = planFor(input({ colours: { batching: "GREEN", materials: "GREEN", technical: "GREEN" } }));
-    expect(plan).toMatchObject({ open: [], enrol: null, retakes: [], offer: [] });
+    const plan = planFor(newcomer({ colours: { batching: "GREEN", materials: "GREEN", technical: "GREEN" } }));
+    expect(plan).toMatchObject({ open: [], invite: false, enrol: null, retakes: [], offer: [] });
   });
   it("Sales trainee: Technical only", () => {
-    const plan = planFor(input({ required: ["technical"], first: "technical" }));
+    const plan = planFor(newcomer({ order: ["technical"], invitedAt: d("2027-01-01T00:00:00Z") }));
     expect(plan.enrol).toBe("technical");
     expect(plan.offer).toEqual([]);
   });
@@ -72,6 +81,23 @@ describe("e-mails", () => {
     expect(message.subject).toBe("Kaushal: you are enrolled in Kaushal Batching");
     expect(message.text).toContain("one, two or all of them");
     expect(message.text).toContain("https://hr.rdcc.ai/lms/learn/kaushal");
+  });
+  it("invitation: choose one, two or all, with the LMS's choice and date", () => {
+    const message = inviteMessage({ name: "Ravi", offer: ["batching", "materials", "technical"], backstop: { fn: "batching", date: "08 Feb 2027" } }, "https://hr.rdcc.ai/lms");
+    expect(message.subject).toBe("Kaushal: choose your course");
+    expect(message.text).toContain("one, two or all of them");
+    expect(message.text).toContain("If you have not chosen by 08 Feb 2027, you will be enrolled in Kaushal Batching.");
+  });
+  it("LMS-chosen enrolment says why", () => {
+    const message = enrolledMessage({ name: "Ravi", enrolled: { fn: "batching", courseId: "cB" }, offer: [], chosenByLms: true }, "https://hr.rdcc.ai/lms");
+    expect(message.text).toContain("You did not choose a Kaushal course within a week");
+  });
+  it("weekly mail asks to add one when nothing is in hand", () => {
+    const message = weeklyMessage({
+      name: "Ravi", colours: { batching: "GREEN", materials: "RED", technical: "RED" }, required: [...all], score: 2.3,
+      target: { text: "Green in all three", met: false }, toFinish: [], retakeOn: [], offer: ["materials", "technical"],
+    }, "https://hr.rdcc.ai/lms");
+    expect(message.text).toContain("Add at least one now: Kaushal Materials and Kaushal Technical");
   });
   it("weekly mail shows own score and what is left", () => {
     const message = weeklyMessage({

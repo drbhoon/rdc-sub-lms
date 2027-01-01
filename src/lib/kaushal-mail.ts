@@ -16,6 +16,8 @@ export type EnrolledMail = {
   enrolled: { fn: KaushalFunction; courseId: string };
   /** The others still to turn Green that they may add. */
   offer: KaushalFunction[];
+  /** The LMS chose it: nothing was chosen within a week of the invitation. */
+  chosenByLms?: boolean;
 };
 
 /** Put on a Kaushal course; with more left, the choice of one, two or all. */
@@ -31,7 +33,9 @@ export function enrolledMessage(input: EnrolledMail, appUrl: string) {
   const text = [
     `Dear ${input.name},`,
     "",
-    `You have been enrolled in ${course} on RDC Learning, as part of the Kaushal scheme.`,
+    input.chosenByLms
+      ? `You did not choose a Kaushal course within a week, so you have been enrolled in ${course} on RDC Learning.`
+      : `You have been enrolled in ${course} on RDC Learning, as part of the Kaushal scheme.`,
     "Finish the course, then take its Kaushal test on your own whenever you are ready. The test is proctored: your camera watches while you answer.",
     "",
     `Open the course: ${courseLink}`,
@@ -45,7 +49,38 @@ export function enrolledMessage(input: EnrolledMail, appUrl: string) {
   const choiceHtml = others.length
     ? `<p>You are not yet Green in <strong>${escapeHtml(list(others))}</strong> either. You may take ${others.length === 1 ? "it" : "one, two or all of them"} now as well: <a href="${choose}">choose here</a>.</p>`
     : "";
-  const html = `<p>Dear ${escapeHtml(input.name)},</p><p>You have been enrolled in <strong>${course}</strong> on RDC Learning, as part of the Kaushal scheme.</p><p>Finish the course, then take its Kaushal test on your own whenever you are ready. The test is proctored: your camera watches while you answer.</p><p><a href="${courseLink}">Open the course</a></p>${choiceHtml}<p>Green is 76.7% (23 of 30) and above, Yellow 63% to 76.7%, Red below.</p><p>Regards,<br/>RDC Learning</p>`;
+  const html = `<p>Dear ${escapeHtml(input.name)},</p><p>${input.chosenByLms ? `You did not choose a Kaushal course within a week, so you have been enrolled in <strong>${course}</strong> on RDC Learning.` : `You have been enrolled in <strong>${course}</strong> on RDC Learning, as part of the Kaushal scheme.`}</p><p>Finish the course, then take its Kaushal test on your own whenever you are ready. The test is proctored: your camera watches while you answer.</p><p><a href="${courseLink}">Open the course</a></p>${choiceHtml}<p>Green is 76.7% (23 of 30) and above, Yellow 63% to 76.7%, Red below.</p><p>Regards,<br/>RDC Learning</p>`;
+  return { subject, text, html };
+}
+
+export type InviteMail = {
+  name: string;
+  /** The Kaushal courses they still need, in their order (published ones only). */
+  offer: KaushalFunction[];
+  /** What the LMS will put them on if they choose nothing, and when. */
+  backstop: { fn: KaushalFunction | null; date: string };
+};
+
+/** A new member: choose one, two or all of the Kaushal courses within a week. */
+export function inviteMessage(input: InviteMail, appUrl: string) {
+  const choose = `${base(appUrl)}/learn/kaushal`;
+  const names = input.offer.map((fn) => `Kaushal ${FUNCTION_NAME[fn]}`);
+  const subject = "Kaushal: choose your course";
+  const all = names.length > 1;
+  const fallback = input.backstop.fn ? `If you have not chosen by ${input.backstop.date}, you will be enrolled in Kaushal ${FUNCTION_NAME[input.backstop.fn]}.` : "";
+  const text = [
+    `Dear ${input.name},`,
+    "",
+    `You are now part of the Kaushal scheme. You still need to turn Green in ${list(names)}.`,
+    `Choose ${all ? "one, two or all of them" : "it"} to start with on your Kaushal page: ${choose}`,
+    fallback,
+    "",
+    "Each course ends in a Kaushal test you take on your own; it is proctored. Green is 76.7% (23 of 30) and above, Yellow 63% to 76.7%, Red below.",
+    "",
+    "Regards,",
+    "RDC Learning",
+  ].filter((line, index, lines) => line !== "" || lines[index - 1] !== "").join("\n");
+  const html = `<p>Dear ${escapeHtml(input.name)},</p><p>You are now part of the Kaushal scheme. You still need to turn Green in <strong>${escapeHtml(list(names))}</strong>.</p><p><a href="${choose}">Choose ${all ? "one, two or all of them" : "it"}</a> to start with.${fallback ? ` ${escapeHtml(fallback)}` : ""}</p><p>Each course ends in a Kaushal test you take on your own; it is proctored. Green is 76.7% (23 of 30) and above, Yellow 63% to 76.7%, Red below.</p><p>Regards,<br/>RDC Learning</p>`;
   return { subject, text, html };
 }
 
@@ -72,7 +107,7 @@ export function weeklyMessage(input: WeeklyMail, appUrl: string) {
   const todo = [
     ...input.toFinish.map((item) => `Finish Kaushal ${FUNCTION_NAME[item.fn]}: ${base(appUrl)}/learn/courses/${item.courseId}`),
     ...input.retakeOn.map((item) => `Kaushal ${FUNCTION_NAME[item.fn]}: your next attempt opens on ${item.date}`),
-    ...(input.offer.length ? [`Not started: ${list(input.offer.map((fn) => `Kaushal ${FUNCTION_NAME[fn]}`))}. Add ${input.offer.length === 1 ? "it" : "them"} here: ${mine}`] : []),
+    ...(input.offer.length ? [`${input.toFinish.length ? "Not started" : "Add at least one now"}: ${list(input.offer.map((fn) => `Kaushal ${FUNCTION_NAME[fn]}`))}. Add ${input.offer.length === 1 ? "it" : "them"} here: ${mine}`] : []),
   ];
   const text = [
     `Dear ${input.name},`,
@@ -93,7 +128,7 @@ export function weeklyMessage(input: WeeklyMail, appUrl: string) {
     ? `<p><strong>Still to do</strong></p><ul>${[
         ...input.toFinish.map((item) => `<li>Finish <a href="${base(appUrl)}/learn/courses/${item.courseId}">Kaushal ${FUNCTION_NAME[item.fn]}</a></li>`),
         ...input.retakeOn.map((item) => `<li>Kaushal ${FUNCTION_NAME[item.fn]}: your next attempt opens on ${item.date}</li>`),
-        ...(input.offer.length ? [`<li>Not started: ${escapeHtml(list(input.offer.map((fn) => `Kaushal ${FUNCTION_NAME[fn]}`)))}. <a href="${mine}">Add ${input.offer.length === 1 ? "it" : "them"}</a></li>`] : []),
+        ...(input.offer.length ? [`<li>${input.toFinish.length ? "Not started" : "Add at least one now"}: ${escapeHtml(list(input.offer.map((fn) => `Kaushal ${FUNCTION_NAME[fn]}`)))}. <a href="${mine}">Add ${input.offer.length === 1 ? "it" : "them"}</a></li>`] : []),
       ].join("")}</ul>`
     : "";
   const html = `<p>Dear ${escapeHtml(input.name)},</p><p>Your Kaushal score is <strong>${input.score}</strong> out of 5.</p><table role="presentation" style="border-collapse:separate"><tr>${chips}</tr></table><p>${input.target.met ? `<strong>Target met</strong>: ${escapeHtml(input.target.text)}. Well done.` : `Your target: ${escapeHtml(input.target.text)}.`}</p>${todoHtml}<p><a href="${mine}">Your Kaushal page</a></p><p>Regards,<br/>RDC Learning</p>`;
