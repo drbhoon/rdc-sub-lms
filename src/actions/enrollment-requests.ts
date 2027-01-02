@@ -8,7 +8,7 @@ import { audit } from "@/lib/audit";
 import { isSmtpConfigured, transport } from "@/lib/course-notifications";
 import { db } from "@/lib/db";
 import { env } from "@/lib/env";
-import { requestDeclinedMessage, requestReceivedMessage } from "@/lib/enrollment-request-email";
+import { requestDeclinedMessage } from "@/lib/enrollment-request-email";
 import { queueEnrollmentEmails } from "@/lib/roster-enrolment";
 import { requireRole, requireUser } from "@/lib/session";
 import { clearPreviewsForEnrolment } from "@/lib/teacher-preview";
@@ -20,74 +20,43 @@ const requestSchema = z.object({
   reason: z.string().trim().max(500).optional().transform((value) => value || null),
 });
 
-/** E-mail every Admin and Super Admin about a new request, after the response has gone back. Best effort. */
-function queueRequestReceivedEmails(requestId: string) {
-  after(async () => {
-    if (!isSmtpConfigured()) {
-      console.warn("[enrolment-request] SMTP is not configured; administrators were not told of a request.");
-      return;
-    }
-    const request = await db.enrollmentRequest.findUnique({
-      where: { id: requestId },
-      select: { reason: true, employee: { select: { name: true, employeeCode: true } }, course: { select: { title: true } } },
-    });
-    if (!request) return;
-    const admins = await db.user.findMany({
-      where: {
-        roles: { some: { role: { in: [UserRole.ADMIN, UserRole.SUPER_ADMIN] } } },
-        OR: [{ employeeId: null }, { employee: { status: "ACTIVE" } }],
-      },
-      select: { email: true, employee: { select: { name: true, email: true } } },
-    });
-    for (const admin of admins) {
-      const to = admin.employee?.email || admin.email;
-      const message = requestReceivedMessage({
-        adminName: admin.employee?.name || admin.email,
-        employeeName: request.employee.name,
-        employeeCode: request.employee.employeeCode,
-        courseTitle: request.course.title,
-        reason: request.reason,
-      }, env.APP_URL);
-      try {
-        await transport().sendMail({ from: env.SMTP_FROM, to, ...message });
-      } catch (caught) {
-        console.error(`[enrolment-request] could not e-mail ${to}:`, caught instanceof Error ? caught.message : caught);
-      }
-    }
-  });
-}
-
 /**
- * An employee asks to be put on a course. Any published, active course they are not already a learner on.
- * Asking again after a decline reopens the same request.
+ * An employee joins a course from "Request a course". No approval (Dr Bhoon, 2027-01-02: "There is no need for
+ * approval. It should be auto approved"): they are enrolled at once and get the course's usual enrolment e-mail.
+ * The request row is kept, marked approved with no approver, so Admin -> Enrolment requests still shows who joined.
  */
 export async function requestEnrollment(_: ActionState, formData: FormData): Promise<ActionState> {
   const user = await requireUser();
-  if (!user.employeeId || !user.employee) return { message: "Your sign-in is not linked to an employee record, so you cannot request a course." };
+  if (!user.employeeId || !user.employee) return { message: "Your sign-in is not linked to an employee record, so you cannot join a course." };
   const parsed = requestSchema.safeParse({ courseId: formData.get("courseId"), reason: formData.get("reason") ?? undefined });
   if (!parsed.success) return { message: "The reason can be up to 500 characters." };
   const { courseId, reason } = parsed.data;
+  const employeeId = user.employeeId;
 
-  const course = await db.course.findUnique({ where: { id: courseId }, select: { id: true, title: true, status: true, isActive: true } });
+  const course = await db.course.findUnique({ where: { id: courseId }, select: { id: true, title: true, durationMinutes: true, status: true, isActive: true } });
   if (!course || course.status !== CourseStatus.PUBLISHED || !course.isActive) return { message: "This course is not open for enrolment." };
-  const enrolled = await db.enrollment.findFirst({ where: { courseId, employeeId: user.employeeId, isTeacherPreview: false }, select: { id: true } });
+  const enrolled = await db.enrollment.findFirst({ where: { courseId, employeeId, isTeacherPreview: false }, select: { id: true } });
   if (enrolled) return { message: `You are already enrolled on ${course.title}.` };
 
-  const existing = await db.enrollmentRequest.findUnique({ where: { employeeId_courseId: { employeeId: user.employeeId, courseId } } });
-  if (existing?.status === EnrollmentRequestStatus.PENDING) return { message: `You have already asked for ${course.title}. An administrator will look at it.` };
-
-  const request = await db.enrollmentRequest.upsert({
-    where: { employeeId_courseId: { employeeId: user.employeeId, courseId } },
-    create: { employeeId: user.employeeId, courseId, reason },
-    update: { status: EnrollmentRequestStatus.PENDING, reason, requestedAt: new Date(), decidedAt: null, decidedById: null, declineNote: null },
+  await db.$transaction(async (tx) => {
+    await clearPreviewsForEnrolment(courseId, [employeeId], tx);
+    await tx.enrollment.create({ data: { courseId, employeeId } });
+    const decided = { status: EnrollmentRequestStatus.APPROVED, decidedAt: new Date(), decidedById: null, declineNote: null };
+    await tx.enrollmentRequest.upsert({
+      where: { employeeId_courseId: { employeeId, courseId } },
+      create: { employeeId, courseId, reason, ...decided },
+      update: { reason, requestedAt: new Date(), ...decided },
+    });
   });
-  await audit(user.id, "ENROLMENT_REQUESTED", "Course", courseId, {
+  await audit(user.id, "ENROLMENT_SELF_JOINED", "Course", courseId, {
     learners: [{ name: user.employee.name, employeeCode: user.employee.employeeCode }], reason,
   });
-  queueRequestReceivedEmails(request.id);
+  queueEnrollmentEmails([{ id: employeeId, name: user.employee.name, email: user.employee.email }], course);
   revalidatePath("/learn/request");
+  revalidatePath("/learn/courses");
   revalidatePath("/admin/enrolment-requests");
-  return { message: `Request sent for ${course.title}. You will get an e-mail when an administrator decides.` };
+  revalidatePath(`/admin/courses/${courseId}`);
+  return { message: `You are enrolled on ${course.title}. It is in My courses.` };
 }
 
 /** The employee takes back a request nobody has decided yet. */

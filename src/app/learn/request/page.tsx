@@ -10,7 +10,7 @@ import { requireUser } from "@/lib/session";
 /**
  * An employee asks to join a course. Every published, active course is listed (ones they are already on, or have
  * asked for, are marked rather than hidden, so the list is never mistaken for a short one); any other can be asked
- * for (Dr Bhoon, 2026-12-25: all courses, not only their company's); an Admin or Super Admin approves it.
+ * joined (Dr Bhoon, 2026-12-25: all courses, not only their company's); joining is immediate, no approval (2027-01-02).
  */
 export default async function RequestCoursePage() {
   const user = await requireUser();
@@ -44,7 +44,7 @@ export default async function RequestCoursePage() {
     <p><Link href="/learn/courses">&larr; My courses</Link></p>
     <header className="home-head">
       <h1>Request a course</h1>
-      <p className="muted">Ask to join a course. An administrator approves it, and you get an e-mail either way.</p>
+      <p className="muted">Join any course below. You are enrolled at once; no approval is needed.</p>
     </header>
 
     {pending.length > 0 && <section className="card">

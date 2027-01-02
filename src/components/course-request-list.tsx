@@ -13,14 +13,14 @@ export type RequestableCourse = {
   minutes: number;
   description: string;
   cover: string;
-  /** enrolled: already a learner on it; pending: a request is waiting; open: can be asked for. */
+  /** enrolled: already a learner on it; pending: an old request from before joining was automatic; open: can be joined. */
   state: "enrolled" | "pending" | "open";
   /** A request that was declined: they can ask again. */
   declinedNote?: string | null;
   declined?: boolean;
 };
 
-/** Every published course, with a search box; "Request" opens a short reason box and sends it. Courses already joined or asked for are marked, not hidden. */
+/** Every published course, with a search box; "Join" opens a short optional reason box and enrols them at once. Courses already joined or asked for are marked, not hidden. */
 export function CourseRequestList({ courses }: { courses: RequestableCourse[] }) {
   const [query, setQuery] = useState("");
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
@@ -43,8 +43,8 @@ export function CourseRequestList({ courses }: { courses: RequestableCourse[] })
         {course.state === "enrolled" && <a className="button small secondary" href={withBase(`/learn/courses/${course.id}`)}>Enrolled - open</a>}
         {course.state === "pending" && <span className="status-pill">Waiting for approval</span>}
         {course.state === "open" && <details className="request-ask">
-          <summary className="button small">Request</summary>
-          <ActionForm action={requestEnrollment} submitLabel="Send request" buttonClassName="small">
+          <summary className="button small">Join</summary>
+          <ActionForm action={requestEnrollment} submitLabel="Join course" buttonClassName="small">
             <input type="hidden" name="courseId" value={course.id} />
             <label>Why do you want this course? (optional)<input name="reason" maxLength={500} /></label>
           </ActionForm>

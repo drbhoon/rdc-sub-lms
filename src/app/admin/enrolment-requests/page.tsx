@@ -50,9 +50,9 @@ export default async function EnrolmentRequestsPage({ searchParams }: { searchPa
   const approvable = shown.filter(open);
 
   return <main className="container wide">
-    <AdminHero icon={Inbox} title="Enrolment requests" subtitle="Employees who have asked to join a course. Approving enrols them and sends the course's enrolment e-mail." />
+    <AdminHero icon={Inbox} title="Enrolment requests" subtitle="Employees join courses themselves from Request a course, with no approval; each joining is listed below. Requests made before that (2 January 2027) can still be approved here." />
     <section className="card">
-      {!pending.length && <p>No requests are waiting.</p>}
+      {!pending.length && <p>No requests are waiting. New ones are approved automatically.</p>}
       {pending.length > 0 && <>
         <form className="employee-search" method="get" role="search">
           <input type="search" name="q" defaultValue={search} placeholder="Search an employee, employee code, company or course" aria-label="Search requests" maxLength={100} />
@@ -97,7 +97,7 @@ export default async function EnrolmentRequestsPage({ searchParams }: { searchPa
             <td>{request.employee.name} <span className="muted">({request.employee.employeeCode})</span></td>
             <td>{request.course.title}</td>
             <td>{request.status === "APPROVED" ? "Approved" : <>Declined{request.declineNote && <><br /><span className="muted">{request.declineNote}</span></>}</>}</td>
-            <td>{request.decidedBy?.employee?.name ?? request.decidedBy?.email ?? <span className="muted">-</span>}</td>
+            <td>{request.decidedBy?.employee?.name ?? request.decidedBy?.email ?? <span className="muted">{request.status === "APPROVED" ? "Automatic" : "-"}</span>}</td>
             <td>{formatIst(request.decidedAt)}</td>
           </tr>)}
         </tbody>
